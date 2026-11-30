@@ -1,0 +1,280 @@
+; -- metadata --
+_module = "rln_module"
+_sensitive = ["rln.unlock_keystore_auto_response", "rln.unlock_keystore_request"]
+
+; rln_module v1: logos-rln-module's crate (liblogos_rln_module 0.12.0, unchanged) as a
+; confined kit module over lcn-rust-shim (plan §3.2, §3.4, §3.6, §3.8; DECISIONS G539-G543).
+; It manages RLN memberships, makes and checks RLN proofs, and reaches its registry through
+; lez_rln_module over a route (`lez_rln_module.cddl`).
+;
+; The crate's `start`, `stop` and `provision_wallet_home` are not methods here. `_init` starts
+; the module from the typed configuration (rln_module_configuration.cddl) and `_destroy`
+; stops it (D6). A node runs no UI wallet, so it has no wallet home to provision (§3.4).
+;
+; Methods follow the crate's contract one for one (liblogos_rln_module.lidl at
+; logos-rln-modules d9f8b3d5), with the same names and arguments. The dialect of every
+; `value` is the one that file and docs/wire-binding.md document at d9f8b3d5. It is pinned
+; to that revision.
+;
+; Results (Q3 (a), the owner's answer; G540, G541). Every response is
+; `{ value: <text> } / { failure: rln.failure }`. What `value` holds depends on the method:
+; - A membership-management method (the `.lidl`'s `tstr` methods) answers the crate's
+;   compact JSON object.
+; - A rate-limiting method (`generate_proof`, `validate_proof`, `get_epoch_quota`,
+;   `get_registry_parameters`, the `.lidl`'s `result` methods) answers the crate's success
+;   envelope, byte for byte as the generator encodes it:
+;   `{"error":null,"success":true,"value":…}`.
+;   That is the text logos-delivery takes verbatim (`liblogosdelivery_rln.h`).
+; Four conditions hold:
+; 1. every `value` has the size bound its method states, and a reply beyond it answers
+;    `too_large`;
+; 2. failures are typed, so no caller parses the text to learn of an error. The crate's
+;    in-band `{"error":{…}}` and its `success:false` envelope are the failure arm, never a
+;    `value`;
+; 3. a failure keeps the crate's `class`, `kind` and `message` as they are;
+; 4. a `value` is always one JSON object of that dialect. A reply that is not answers
+;    `malformed_reply`.
+;
+; Calls are one Request and its delayed final Response, under `_MODULE_async_api` (G100).
+; The crate blocks. A registry read through lez_rln_module waits up to 70 s, and a cold
+; `generate_proof` does one before it proves. The module's own deadline is the crate's, and
+; a caller picks its own. `validate_proof` and `get_epoch_quota` are purely local, and run
+; on a lane of their own that the other calls never hold up.
+;
+; Readiness: `membership_state_changed_event`, after a subscription, and
+; `get_membership_state`'s `provisioning` (below).
+
+; -- common types --
+
+; `class` is the spec's RlnErrorKind, the coarse decision a caller switches on:
+; - `not_ready`: retry once ready (a locked keystore included);
+; - `transient`: may retry;
+; - `budget_exhausted`: retry next epoch;
+; - `permanent`: retrying as-is cannot succeed.
+; `kind` refines it, for logs. The crate's kinds at d9f8b3d5 come first (lib.rs:111-151);
+; the module's own come last:
+; - `stopping` (class `not_ready`): the instance's destroy has begun;
+; - `too_large` (class `permanent`): the reply is beyond its method's bound;
+; - `malformed_reply` (class `permanent`): the reply is not one JSON object of the dialect.
+rln.failure = {
+  class: rln.failure_class,
+  kind: rln.failure_kind,
+  ? message: tstr .size (1..1024),
+}
+
+rln.failure_class = "not_ready" / "transient" / "budget_exhausted" / "permanent"
+
+rln.failure_kind =
+  "unknown_registry" /
+  "unknown_membership" /
+  "provider_failure" /
+  "locked" /
+  "bad_password" /
+  "no_usable_membership" /
+  "ambiguous_selection" /
+  "invalid_argument" /
+  "keychain_unavailable" /
+  "internal" /
+  "not_ready" /
+  "transient" /
+  "budget_exhausted" /
+  "permanent" /
+  "stopping" /
+  "too_large" /
+  "malformed_reply"
+
+; A CAIP-10 registry id (`logos:<reference>:<config-account-hex>`). Empty, or malformed, is
+; the crate's `invalid_argument`.
+rln.registry_id = tstr .size (0..256)
+
+; The application's 32-byte scope key, 64 hex characters with an optional `0x`.
+rln.rln_identifier = tstr .size (0..130)
+
+; Unix seconds as a decimal string, the value stamped on the message.
+rln.timestamp = tstr .size (0..32)
+
+; -- the keystore --
+
+; Opens the keystore in the state directory (creating it if absent) and holds the session
+; password in memory: `{"membership_count":N,"unlocked":true}`. Failures: `bad_password`.
+; The request is marked: the password is erased once the call is done.
+rln.unlock_keystore_request = {
+  password: tstr .size (0..1024),
+}
+
+rln.unlock_keystore_response =
+  { value: tstr .size (1..4096) } /
+  { failure: rln.failure }
+
+; Drops the session password: `{"locked":true}`.
+rln.lock_keystore_request = {}
+
+rln.lock_keystore_response =
+  { value: tstr .size (1..4096) } /
+  { failure: rln.failure }
+
+; The crate's own password custody: `{"membership_count":N,"source":"created"|"existing",
+; "unlocked":true}`, plus `"secret"` only when it creates the store's password. The response
+; is marked for that reason. The crate already runs this at `_init` (Q7 (a); README).
+; Failures: `keychain_unavailable`, `bad_password`, `internal`.
+rln.unlock_keystore_auto_request = {}
+
+rln.unlock_keystore_auto_response =
+  { value: tstr .size (1..4096) } /
+  { failure: rln.failure }
+
+; Writes the current session password to the macOS login keychain: `{"remembered":true}`.
+; Every other platform answers `keychain_unavailable`. Failures: `locked`,
+; `keychain_unavailable`, `internal`.
+rln.remember_keystore_password_request = {}
+
+rln.remember_keystore_password_response =
+  { value: tstr .size (1..4096) } /
+  { failure: rln.failure }
+
+; -- memberships --
+
+; The spec's register(scope, options). The credential is made inside the module, and its
+; secret never leaves it. `options_json` is the RegistryOptions array
+; `[{"key":…,"value":…},…]`; `rate_limit` is the common key. Answers the public Membership
+; view with `"state":"pending"` once submitted. The membership's id is its `membership_hash`,
+; and `membership_state_changed_event` carries its progress: subscribe first. Idempotent
+; per scope. Delegated registration (`"delegated":"true"`) answers the crate's failure: the
+; gifter module is not ported.
+rln.register_membership_request = {
+  registry_id: rln.registry_id,
+  rln_identifier_hex: rln.rln_identifier,
+  options_json: tstr .size (0..16384),
+}
+
+rln.register_membership_response =
+  { value: tstr .size (1..16384) } /
+  { failure: rln.failure }
+
+; The spec's get_membership_state(scope): `{"registry_id":…,"state":…}`, plus
+; `membership_hash`, `leaf_index` and `rate_limit` once one membership backs the scope. With
+; no membership and automatic provisioning running for the registry, `"provisioning":
+; {"step":…,"detail":…}`, with step `waiting_for_wallet`, `awaiting_funding`,
+; `registering`, `done` or `refused`. Failures: `ambiguous_selection`.
+rln.get_membership_state_request = {
+  registry_id: rln.registry_id,
+  rln_identifier_hex: rln.rln_identifier,
+}
+
+rln.get_membership_state_response =
+  { value: tstr .size (1..4096) } /
+  { failure: rln.failure }
+
+; Every membership this node manages on the registry, in any state:
+; `{"memberships":[…]}`.
+rln.get_memberships_request = {
+  registry_id: rln.registry_id,
+}
+
+rln.get_memberships_response =
+  { value: tstr .size (1..1048576) } /
+  { failure: rln.failure }
+
+; The spec's select(): `selector_json` is "", "{}", `{"by_hash":…}` or
+; `{"strategy":"round_robin"|"highest_rate_limit"}`. Answers the public Membership view.
+rln.select_membership_request = {
+  registry_id: rln.registry_id,
+  rln_identifier_hex: rln.rln_identifier,
+  selector_json: tstr .size (0..4096),
+}
+
+rln.select_membership_response =
+  { value: tstr .size (1..16384) } /
+  { failure: rln.failure }
+
+; -- registry reads, through lez_rln_module --
+
+; One Merkle proof and the valid roots of the same tree snapshot.
+rln.get_merkle_proof_request = {
+  registry_id: rln.registry_id,
+  leaf_index: int64,
+}
+
+rln.get_merkle_proof_response =
+  { value: tstr .size (1..262144) } /
+  { failure: rln.failure }
+
+; `{"valid_roots":[…]}`.
+rln.get_valid_roots_request = {
+  registry_id: rln.registry_id,
+}
+
+rln.get_valid_roots_response =
+  { value: tstr .size (1..65536) } /
+  { failure: rln.failure }
+
+; -- rate limiting --
+
+; The spec's generate_proof(scope, signal, timestamp). `signal_hex` is the signal's bytes in
+; hex. Answers the envelope around the RateLimitProof, with `message_id`, `epoch_index`,
+; `membership_hash` and `proof_canonical`. Failures: `no_usable_membership`,
+; `ambiguous_selection`, `locked`, `budget_exhausted`, `invalid_argument`, `permanent`,
+; `transient`.
+rln.generate_proof_request = {
+  registry_id: rln.registry_id,
+  rln_identifier_hex: rln.rln_identifier,
+  signal_hex: tstr .size (0..2097152),
+  timestamp: rln.timestamp,
+}
+
+rln.generate_proof_response =
+  { value: tstr .size (1..16384) } /
+  { failure: rln.failure }
+
+; The spec's validate_proof(scope, signal, timestamp, proof), from the local root window
+; only: the envelope around `{"verdict":"valid"|"invalid"|"duplicate"|
+; "rate_limit_violation",…}`. An invalid proof is a verdict, not a failure. Failures:
+; `not_ready` while the root window is cold, `invalid_argument`.
+rln.validate_proof_request = {
+  registry_id: rln.registry_id,
+  rln_identifier_hex: rln.rln_identifier,
+  signal_hex: tstr .size (0..2097152),
+  timestamp: rln.timestamp,
+  proof_json: tstr .size (0..16384),
+}
+
+rln.validate_proof_response =
+  { value: tstr .size (1..16384) } /
+  { failure: rln.failure }
+
+; The spec's get_epoch_quota(scope, timestamp): the envelope around
+; `{"epoch_index":N,"rate_limit":N,"remaining":N}`. Purely local. Failures:
+; `ambiguous_selection`, `invalid_argument`, `permanent`.
+rln.get_epoch_quota_request = {
+  registry_id: rln.registry_id,
+  rln_identifier_hex: rln.rln_identifier,
+  timestamp: rln.timestamp,
+}
+
+rln.get_epoch_quota_response =
+  { value: tstr .size (1..4096) } /
+  { failure: rln.failure }
+
+; The registry's parameters and the module's epoch window for it: the envelope around
+; `{"epoch_size_sec","max_epoch_gap",…}`. One registry read.
+rln.get_registry_parameters_request = {
+  registry_id: rln.registry_id,
+  rln_identifier_hex: rln.rln_identifier,
+}
+
+rln.get_registry_parameters_response =
+  { value: tstr .size (1..4096) } /
+  { failure: rln.failure }
+
+; -- events --
+
+; A membership's state, as the registry shows it, changed: pending to active, pending to
+; failed, active to grace_period or expired, or to erased. Never for the same state seen
+; again. `rln_identifier` is the registering scope's, empty for a legacy record.
+rln.membership_state_changed_event = {
+  registry_id: tstr .size (0..256),
+  rln_identifier: tstr .size (0..130),
+  membership_hash: tstr .size (0..130),
+  state: tstr .size (1..64),
+  previous: tstr .size (0..64),
+}

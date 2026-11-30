@@ -1,0 +1,181 @@
+; -- metadata --
+_module = "libp2p_module"
+
+; libp2p_module v1: nim-libp2p's node and its service discovery
+; (`/logos/service-discovery/1.0.0`) as a confined kit module (plan §3.5, §3.9; DECISIONS
+; G538, G102; the owner's Q1 (a)). Discovery and identity only: no streams, no gossipsub.
+; The switch and the discovery service live on the module thread; the node is built and
+; started in `_init` from the typed configuration (libp2p_module_configuration.cddl) and
+; stopped in `_destroy`. There is no `start` or `stop` method.
+;
+; Shapes: every response is `{ <result> } / { failure: libp2p.failure }`. Each method
+; lists the codes it can give besides `failed` (anything else, with a detail) and
+; `stopping` (the instance's destroy has begun).
+;
+; Service ids are opaque text, hashed by the library (SHA-256) into the Kademlia key:
+; delivery's `service:`, `topic:` and `cap:` keys need no special handling (plan §2.2).
+;
+; Discovery methods answer `discovery-off` when the configuration turned
+; `service_discovery` off.
+;
+; Lookups (G100) are one Request and its delayed final Response, under
+; `_MODULE_async_api`. A lookup's deadline is overall (F14): the library queries the
+; service's routing table bucket by bucket, 5 s per bucket, with no overall bound, so
+; the module ends it at the deadline. The library keeps a running lookup's results to
+; itself, so a lookup ended at its deadline answers no records and `timed_out: true`
+; (plan §3.10, L18).
+;
+; Advertisements are the instance's, keyed by service id, each with a lease (F6): an
+; advertisement whose lease lapses is stopped and dropped, so a consumer that dies
+; without `disco_stop_advertising` stops being advertised within its lease plus the
+; registrars' 900 s. `disco_renew_advertising` extends it.
+
+; -- common types --
+
+libp2p.failure = {
+  code: libp2p.failure_code,
+  ? detail: tstr .size (1..256),
+}
+
+libp2p.failure_code =
+  "invalid-argument" / "discovery-off" / "not-advertised" / "stopping" / "failed"
+
+libp2p.peer_id = tstr .size (1..128)
+
+libp2p.multiaddr = tstr .size (1..256)
+
+libp2p.service_id = tstr .size (1..256)
+
+; A peer record as a lookup finds it, from the signed extended peer record the provider
+; published. `data` is the service's data, at most 33 bytes (the library's
+; MaxServiceDataSize).
+libp2p.peer_record = {
+  peer_id: libp2p.peer_id,
+  seq_no: uint64,
+  addrs: [* libp2p.multiaddr],
+  services: [* libp2p.service],
+}
+
+libp2p.service = {
+  id: libp2p.service_id,
+  ? data: bstr .size (0..33),
+}
+
+; 1 to 120000 ms. Default 20000.
+libp2p.deadline_ms = uint32
+
+; -- identity --
+
+; The node's identity and addresses. `listen_addrs` are the addresses the switch is
+; bound to (a configured port 0 shows the port chosen); `announced_addrs` are the ones
+; its records carry (`nat`); `ports` are the bound TCP or UDP ports.
+libp2p.node_info_request = {}
+
+libp2p.node_info_response =
+  {
+    peer_id: libp2p.peer_id,
+    listen_addrs: [* libp2p.multiaddr],
+    announced_addrs: [* libp2p.multiaddr],
+    ports: [* uint16],
+    library_version: tstr .size (1..64),
+    module_version: tstr .size (1..64),
+    service_discovery: bool,
+    advertisements: uint32,
+    interests: uint32,
+  } /
+  { failure: libp2p.failure }
+
+; Peers with a connection open now. `direction` filters them; default "both". A peer
+; with connections both ways is listed once per direction.
+libp2p.connected_peers_request = {
+  ? direction: "in" / "out" / "both",
+}
+
+libp2p.connected_peers_response =
+  { peers: [* libp2p.connected_peer] } /
+  { failure: libp2p.failure }
+
+libp2p.connected_peer = {
+  peer_id: libp2p.peer_id,
+  direction: "in" / "out",
+  addrs: [* libp2p.multiaddr],
+}
+
+; -- discovery --
+
+; The providers of `service_id`. `limit` caps the records answered (0 or absent: the
+; library's own cap, 30); the library stops a lookup at its own cap, so a larger limit
+; answers no more. Delayed. Codes: `discovery-off`, `invalid-argument`.
+libp2p.disco_lookup_request = {
+  service_id: libp2p.service_id,
+  ? limit: uint32,
+  ? deadline_ms: libp2p.deadline_ms,
+}
+
+libp2p.disco_lookup_response =
+  { records: [* libp2p.peer_record], timed_out: bool } /
+  { failure: libp2p.failure }
+
+; Records from a random walk of the routing table, any service. Delayed. Codes:
+; `discovery-off`, `invalid-argument`.
+libp2p.disco_random_lookup_request = {
+  ? deadline_ms: libp2p.deadline_ms,
+}
+
+libp2p.disco_random_lookup_response =
+  { records: [* libp2p.peer_record], timed_out: bool } /
+  { failure: libp2p.failure }
+
+; Advertises `service_id` with `data`. `record`, when present, is a signed extended
+; peer record to publish verbatim, and it must advertise `service_id`: delivery signs
+; its own, so the record names delivery's peer, not this node's (plan §3.2). Without
+; it, the node's own record is published. An advertisement of an id already advertised
+; replaces it. `lease_ms`: 1000 to 3600000, default 120000; the answer gives the lease
+; granted. Codes: `discovery-off`, `invalid-argument` (a bound, or a record that does
+; not decode, is not validly signed or does not advertise `service_id`).
+libp2p.disco_start_advertising_request = {
+  service_id: libp2p.service_id,
+  ? data: bstr .size (0..33),
+  ? record: bstr .size (1..1024),
+  ? lease_ms: uint32,
+}
+
+libp2p.disco_start_advertising_response =
+  { lease_ms: uint32 } /
+  { failure: libp2p.failure }
+
+; Extends an advertisement's lease to `lease_ms` from now (default: the lease it was
+; given). Codes: `discovery-off`, `not-advertised`, `invalid-argument`.
+libp2p.disco_renew_advertising_request = {
+  service_id: libp2p.service_id,
+  ? lease_ms: uint32,
+}
+
+libp2p.disco_renew_advertising_response =
+  { lease_ms: uint32 } /
+  { failure: libp2p.failure }
+
+; Stops advertising `service_id`. Delayed: it waits for the library's registrations to
+; be cancelled. `was_advertised` is false for an id that was not advertised. Codes:
+; `discovery-off`.
+libp2p.disco_stop_advertising_request = {
+  service_id: libp2p.service_id,
+}
+
+libp2p.disco_stop_advertising_response =
+  { was_advertised: bool } /
+  { failure: libp2p.failure }
+
+; Keeps the routing table for `service_id` and refreshes it, so later lookups are
+; faster. No ads are fetched. Codes: `discovery-off`.
+libp2p.disco_register_interest_request = {
+  service_id: libp2p.service_id,
+}
+
+libp2p.disco_register_interest_response = {} / { failure: libp2p.failure }
+
+libp2p.disco_unregister_interest_request = {
+  service_id: libp2p.service_id,
+}
+
+libp2p.disco_unregister_interest_response = {} / { failure: libp2p.failure }

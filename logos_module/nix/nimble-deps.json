@@ -1,0 +1,252 @@
+{
+  "bearssl": {
+    "hash": "sha256-1RFWgFNGfwS03GVwZzpG2St7l/LYjuL9wyfNG6h4ZDM=",
+    "rev": "b6c9a38964a574f6bc51f69efaf8fb2fedea905e",
+    "url": "https://github.com/status-im/nim-bearssl"
+  },
+  "bearssl_pkey_decoder": {
+    "hash": "sha256-b00rXOJBuVUEKKJxeENFkp+Nja4vbZH59VD04ehxAAg=",
+    "rev": "d34aa46bf9d0a3ffff810fbd3c4d2fa024eb9368",
+    "url": "https://github.com/vacp2p/bearssl_pkey_decoder"
+  },
+  "boringssl": {
+    "hash": "sha256-dIZw/RQxVHqe72zSc91zvr10DDdtpFwWVzSIn9O4k4I=",
+    "rev": "fbf9c2762241be3f004d45b9a32b7bfd6ea136a8",
+    "url": "https://github.com/vacp2p/nim-boringssl"
+  },
+  "brokers": {
+    "hash": "sha256-TrBxXd4r1Yg+a73kjPaY1/pz3hDb08n7QPnthe3B5uE=",
+    "rev": "fd97eb355eee5d14594e0b4599964eff00648ec7",
+    "url": "https://github.com/NagyZoltanPeter/nim-brokers.git"
+  },
+  "cbor_serialization": {
+    "hash": "sha256-Ikbur0cIfkah1M6T+MrhXIEAUd0dYg+c3pg5MB2ROTA=",
+    "rev": "1664160e04d153573373afddc552b9cbf6fbe4dc",
+    "url": "https://github.com/iftech/nim-cbor-serialization"
+  },
+  "chronicles": {
+    "hash": "sha256-DlY8sZ3oNL5FgJTPdakixsrD9InWxXmmHJQsso1mg94=",
+    "rev": "45c823b8af409f82fa35fd5e1f6a7c9a06fe3137",
+    "url": "https://github.com/status-im/nim-chronicles"
+  },
+  "chronos": {
+    "hash": "sha256-FVQ1gf6/pRr7A06yL37ru7YRDUWDToaeV/gQhwKtSrw=",
+    "rev": "0de7b335d0ad5557ad5ba71a4b7662f7b201750e",
+    "url": "https://github.com/status-im/nim-chronos"
+  },
+  "confutils": {
+    "hash": "sha256-SHayoGkNoFft7vr4G++yttjyLVHm0/AAg+JMUY7mHlw=",
+    "rev": "cdbac612f0f3d2883e959807d790658854e73cf2",
+    "url": "https://github.com/status-im/nim-confutils"
+  },
+  "db_connector": {
+    "hash": "sha256-P5VOFBbJAufHcC5Y8w9IfcWS1JEEKHz/HRI2xhJQtoU=",
+    "rev": "29450a2063970712422e1ab857695c12d80112a6",
+    "url": "https://github.com/nim-lang/db_connector"
+  },
+  "dnsclient": {
+    "hash": "sha256-Rk9o/kyAn4eh54DR/8WeKyKaqbeJqHsTtqUCVjgdrg4=",
+    "rev": "23214235d4784d24aceed99bbfe153379ea557c8",
+    "url": "https://github.com/ba0f3/dnsclient.nim"
+  },
+  "dnsdisc": {
+    "hash": "sha256-rCb70nmYg+boz0j4reuTSfsfhdHW/s9cY7FHwmW+fQs=",
+    "rev": "6cb1b7e3922645275043c68e476cac1501a45e55",
+    "url": "https://github.com/status-im/nim-dnsdisc"
+  },
+  "eth": {
+    "hash": "sha256-+bwbRdN9FJ+5GON5I1+twbFdvs1lL+dnNXNZqr5WJpc=",
+    "rev": "d9135e6c3c5d6d819afdfb566aa8d958756b73a8",
+    "url": "https://github.com/status-im/nim-eth"
+  },
+  "faststreams": {
+    "hash": "sha256-e9OWd4ZAIUExqxsm7lQBFX/1V4vRPbR5aGONamaa/y4=",
+    "rev": "5bdef9939b483435a61aa91a6422c1a9852127b4",
+    "url": "https://github.com/status-im/nim-faststreams"
+  },
+  "ffi": {
+    "hash": "sha256-NSK7xw8/+Q8LGth4WvCyOEP0FdLfW0/79t6QcACbtN8=",
+    "rev": "d98f77141de9c95c0c543d191a79aee18e7536a4",
+    "url": "https://github.com/logos-messaging/nim-ffi"
+  },
+  "httputils": {
+    "hash": "sha256-gDc60IW7/DaEGgO72Mpmv+X/utZ3reyr9Xw5UQKaZCU=",
+    "rev": "97eafdb8852c52beeedcf49e1c8d16e4b559d331",
+    "url": "https://github.com/status-im/nim-http-utils"
+  },
+  "intops": {
+    "hash": "sha256-H8p950klhap1wApdCmMFXpjIKMS495r3qClV9BJ5DeA=",
+    "rev": "ade5d78d60124d1fd50d2109c5eb9416ed147231",
+    "url": "https://github.com/iftech/nim-intops"
+  },
+  "json_rpc": {
+    "hash": "sha256-dy0wAxXEtR85hOuQvBvmz9knBmWaHm8YrAqKlNvsIqc=",
+    "rev": "07a7e2fe5df53f9fccc8f91c81892112a289de0b",
+    "url": "https://github.com/status-im/nim-json-rpc"
+  },
+  "json_serialization": {
+    "hash": "sha256-N6V/W3JcdtqhhMmdPwSOjsEr1mfppwsnZTAIPYlopHU=",
+    "rev": "5bd1d25bf33ad63093dfd949435bc92d6d722a75",
+    "url": "https://github.com/status-im/nim-json-serialization"
+  },
+  "jwt": {
+    "hash": "sha256-w2wHKmHdYYVj0NKYyVzOvT6WcXO9EwoBss0JcwrV3cI=",
+    "rev": "057ec95eb5af0eea9c49bfe9025b3312c95dc5f2",
+    "url": "https://github.com/vacp2p/nim-jwt.git"
+  },
+  "leopard": {
+    "hash": "sha256-Tj1z666KEscFq2/TCGgobBN7nv/4HEGNtWabgqgGFfI=",
+    "rev": "3a24aa1f4b7ce227e8d30c51357ae241cf6b478d",
+    "url": "https://github.com/status-im/nim-leopard"
+  },
+  "libp2p": {
+    "hash": "sha256-oY5+4DgTPRnPFy4m04giJMdFJXLuIE2guS3QwkvWtfo=",
+    "rev": "8768d4dadcd55de1c23a0056a9b3facdd55c9bbb",
+    "url": "https://github.com/vacp2p/nim-libp2p"
+  },
+  "libp2p_mix": {
+    "hash": "sha256-fhg+RnNEEQ5uYmPdpp8Jt+LT1oocmJetlBhidlzedA8=",
+    "rev": "3f256aa03d2d36fea0b5206b41a6328da4f5c412",
+    "url": "https://github.com/logos-co/nim-libp2p-mix"
+  },
+  "libplum": {
+    "hash": "sha256-oOSAbeN4vB3Ar23xdDD5u8o1Vxm9QqAoRCW2Sui1lFo=",
+    "rev": "189a4984d15f0c60780d6ea5a2ab46bbf6a350f8",
+    "url": "https://github.com/logos-storage/nim-libplum"
+  },
+  "lsquic": {
+    "hash": "sha256-wXeRXrTxKom1dJ8pk6S6fC9Zj8Y1JyTcutfoUndhPVY=",
+    "rev": "fb293834a3f90368e1f6c57aec2360cf8d840c5a",
+    "url": "https://github.com/vacp2p/nim-lsquic"
+  },
+  "metrics": {
+    "hash": "sha256-Eu/njFfVrPPBeTPnugbZstA9LSL0lqB8ugMH+bSf3BU=",
+    "rev": "9f2e1d4a4164deb37603b16cedd1707408ee5955",
+    "url": "https://github.com/status-im/nim-metrics"
+  },
+  "minilru": {
+    "hash": "sha256-eAxV39hKO6wHi1BX3W35ogbGRdG8CeDQH/Y6EC/dR4E=",
+    "rev": "0debf0afa5be1cc1ce68a17de42bf95378780fba",
+    "url": "https://github.com/status-im/nim-minilru"
+  },
+  "mix_rln_spam_protection": {
+    "hash": "sha256-4I59dE7gcmR13NZeFD2YVEZq4BCPg+48nHhV1+f7uEk=",
+    "rev": "7b5c7cfafbffe4e47aeb46838633645afacdb73c",
+    "url": "https://github.com/logos-co/mix-rln-spam-protection-plugin"
+  },
+  "nat_traversal": {
+    "hash": "sha256-eqGD04JlsRGB9C/V42wGiOkizoGZbus4vMgQulaZKQw=",
+    "rev": "860e18c37667b5dd005b94c63264560c35d88004",
+    "url": "https://github.com/status-im/nim-nat-traversal"
+  },
+  "nimcrypto": {
+    "hash": "sha256-hII3bCsIRdKZx7S+CWAlKOs4qZd1jqij0V8xTgX5mew=",
+    "rev": "b3dbc9c4d08e58c5b7bfad6dc7ef2ee52f2f4c08",
+    "url": "https://github.com/cheatfate/nimcrypto"
+  },
+  "npeg": {
+    "hash": "sha256-dXHnAMTO7DgRCb8g3IdoqbjjkO1KcM3P3Hqou+wvTsA=",
+    "rev": "409f6796d0e880b3f0222c964d1da7de6e450811",
+    "url": "https://github.com/zevv/npeg"
+  },
+  "presto": {
+    "hash": "sha256-f0KqHmfWLsBCDxqfgDreGT5QCNPvZgKHyeNeULHgJMM=",
+    "rev": "e07ae5ddfe6ae17e238a0cd7a366e1ee6886bec0",
+    "url": "https://github.com/status-im/nim-presto"
+  },
+  "protobuf_serialization": {
+    "hash": "sha256-XYG/UrsvmSPXCkb4k0Og9AjRurissA/Y7tVVDUqL9sQ=",
+    "rev": "a671c6d497c7028ed7390b2d5a80c7b62138c586",
+    "url": "https://github.com/status-im/nim-protobuf-serialization"
+  },
+  "regex": {
+    "hash": "sha256-CSpPyo8c0i/1YNJnsolRxXmo9LLgbOamCNwzEvZhlKE=",
+    "rev": "a0f1df6a6512340df9ababe59f55140c94a2200f",
+    "url": "https://github.com/nitely/nim-regex"
+  },
+  "results": {
+    "hash": "sha256-KbNqt0FMuzDF4X+XM6JEaZJBypLDnvVPpnBpE7Sq6sA=",
+    "rev": "df8113dda4c2d74d460a8fa98252b0b771bf1f27",
+    "url": "https://github.com/arnetheduck/nim-results"
+  },
+  "sds": {
+    "hash": "sha256-EqVjYT59su5uUekYeFxyl3ySPMOwfPubDktNaU09rTQ=",
+    "rev": "4b08d508dbfa69c0e2e3883db67adf1fe5a0c994",
+    "url": "https://github.com/logos-messaging/nim-sds.git"
+  },
+  "secp256k1": {
+    "hash": "sha256-YlXkrwIVciaxpCxXgqoKvYiFdLa2PZ0w48cTGi17CSc=",
+    "rev": "4e1ccd554777e4f9f790176bcffd8009a75fd2b7",
+    "url": "https://github.com/status-im/nim-secp256k1"
+  },
+  "segmentation": {
+    "hash": "sha256-7xyq6QTtE7HDjbAA3t8/Dl6b7nma5k8xZGo4hfaAPFI=",
+    "rev": "0593ef7c9267b0204093fe202bec477b2dbf824c",
+    "url": "https://github.com/logos-messaging/nim-segmentation"
+  },
+  "serialization": {
+    "hash": "sha256-s9s/+uhufMJ8RzremR6fkuAsRGBaWOB69YrtepS/SyU=",
+    "rev": "b5473564e80a4908cf6c5a038e4c4a6ca7de2223",
+    "url": "https://github.com/status-im/nim-serialization"
+  },
+  "snappy": {
+    "hash": "sha256-VN6P4wAGWKa5n4yDAPWuMtfoS4pvsCLciPoGUEUZeTk=",
+    "rev": "a99d113197e81bf764a3b005b0ade3f9f3758069",
+    "url": "https://github.com/status-im/nim-snappy"
+  },
+  "sqlite3_abi": {
+    "hash": "sha256-dCLDDQDR+6VNp0UXziDrHf/uHlMrLWdr58SpCyK/LUQ=",
+    "rev": "73cd0ae2a76e6255f5ccb2712a2d2fcd21c816fc",
+    "url": "https://github.com/arnetheduck/nim-sqlite3-abi"
+  },
+  "stew": {
+    "hash": "sha256-viiUZTlz3PNPgxccu1iIfBpwwEYmhEQ9iU7DajS7z6A=",
+    "rev": "6a930214323f48d879015a1d2d68db6ace3446fb",
+    "url": "https://github.com/status-im/nim-stew"
+  },
+  "stint": {
+    "hash": "sha256-kDSvrW2TgrMWs3lm+DFLx3chbHPsLvTV/m4hPZjwAik=",
+    "rev": "273fcdfa8dce4ceb975b383ffafe5e79e82766e2",
+    "url": "https://github.com/status-im/nim-stint"
+  },
+  "taskpools": {
+    "hash": "sha256-wqKHN5yRkraZb1uhUBtmXEDha+8Ehpk2EM7cB/67gPw=",
+    "rev": "544f1c8d6aa53fee0c8c6bc489ab6cae52112f40",
+    "url": "https://github.com/status-im/nim-taskpools"
+  },
+  "testutils": {
+    "hash": "sha256-vvOHp1GiBGVuw44c1FNyKDFfIX0rnzWiEgx2X6LJc+0=",
+    "rev": "6ce5e5e2301ccbc04b09d27ff78741ff4d352b4d",
+    "url": "https://github.com/status-im/nim-testutils"
+  },
+  "toml_serialization": {
+    "hash": "sha256-vzz6QyxoTDxm1p6cAKxb2JxOvvKTug0DPOXnAGTjupw=",
+    "rev": "b5b387e6fb2a7cc75d54a269b07cc6218361bd46",
+    "url": "https://github.com/status-im/nim-toml-serialization"
+  },
+  "unicodedb": {
+    "hash": "sha256-GsweZmCTUm8OJI8ZI+OboSFQ7X7D+9OoMYI/Emr45QM=",
+    "rev": "b70aac15a3fdc7647997bd6cd10bccd8b2c00e54",
+    "url": "https://github.com/nitely/nim-unicodedb"
+  },
+  "unittest2": {
+    "hash": "sha256-LnG+BTHvT+eDIUQUKB9/wywMygp0KkuWde0UPuogYcw=",
+    "rev": "19701632b4f287b3012a5e435a9d829b0f66c605",
+    "url": "https://github.com/status-im/nim-unittest2.git"
+  },
+  "web3": {
+    "hash": "sha256-RzCJkuY9DCiVg982gMXl3u7NCnefE7gA0RgZxDHbosg=",
+    "rev": "cdfe5601d2812a58e54faf53ee634452d01e5918",
+    "url": "https://github.com/status-im/nim-web3"
+  },
+  "websock": {
+    "hash": "sha256-GXoCkwBOoSJfz5y9O1+tpcelX1mBIgcZ6tjSzLmnbZ4=",
+    "rev": "0432dc445c500b20963ef4b76e585c1a3943c254",
+    "url": "https://github.com/status-im/nim-websock"
+  },
+  "zlib": {
+    "hash": "sha256-vk2qpnOjYwBQrJjUQPtr8ftrtOV4QLGe/uV91UgfvRA=",
+    "rev": "7b1d6ed291df9fddcbb5cf16c1968c2b8c6e5a90",
+    "url": "https://github.com/status-im/nim-zlib"
+  }
+}

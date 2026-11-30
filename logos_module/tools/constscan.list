@@ -1,0 +1,84 @@
+# delivery_module's reviewed list for the C scan of Nim draft 226 (DECISIONS I160;
+# tools/constscan.nim, plan §8, Fable's F11).
+#
+# Reviewed 2026-11-30 (N-5d.5): logos-delivery d20ee361 with its 50-package lock,
+# logos-sdk-common v0.1.0, logos-sdk-nim v0.2.0, Nim 2.2.14 refc release on x86_64-linux.
+#
+# Exactly one `store` exists across the entire closure: `DefaultFallbackServers` in
+# `online_monitor.nim` (the draft 226 site, L13). `delivery_module` guarantees it is
+# unreachable by requiring `dns_name_servers` to contain at least one IP address at `_init`
+# (src/module/config.nim). Every other entry is read-only or copies via `genericSeqAssign`.
+
+# chronos streams/chunkstream: CRLF. eqeq reads; readUntil/write copy via genericSeqAssign.
+const CRLF@chunkstream
+use CRLF@chunkstream @pchronos@sstreams@schunkstream.nim.c x1 | T#_ = eqeq((*colonenvP__#).buffer#, #, (CRLF) ? (CRLF->data) : NIM_NIL, (CRLF ? CRLF->Sup.len : #));
+use CRLF@chunkstream @pchronos@sstreams@schunkstream.nim.c x1 | T#_ = readUntil((*(*(*colonenvP__#).colonup_).rstream#).Sup.rsource, ((void*) ((&(*colonenvP__#).buffer#[(((NI)#))- #]))), ((NI)#), CRLF);
+use CRLF@chunkstream @pchronos@sstreams@schunkstream.nim.c x2 | T#_ = write((*(*(*colonenvP__#).colonup_).wstream#).Sup.wsource, CRLF, ((NI)-#));
+
+# logos_delivery system_resolver & online_monitor: DefaultFallbackServers.
+# The single draft 226 store in online_monitor.nim is guarded unreachable by requiring
+# dns_name_servers.len >= 1 (L13). system_resolver.nim passes it to DnsResolver.new which copies.
+const DefaultFallbackServers@system95resolver
+store DefaultFallbackServers@system95resolver @plogos_delivery@swaku@snode@shealth_monitor@sonline_monitor.nim.c x1 | asgnRef((void**) (&(*colonenvP__#).nameServers#), DefaultFallbackServers);
+use DefaultFallbackServers@system95resolver @plogos_delivery@swaku@scommon@ssystem_resolver.nim.c x1 | T#_ = new(((NimStringDesc*) &TM__), DefaultFallbackServers);
+
+# libp2p crypto/ecnist: EcSupportedCurvesCint. contains reads openArray only.
+const EcSupportedCurvesCint@ecnist
+use EcSupportedCurvesCint@ecnist @plibp2p@scrypto@secnist.nim.c x3 | T#_ = contains((EcSupportedCurvesCint) ? (EcSupportedCurvesCint->data) : NIM_NIL, (EcSupportedCurvesCint ? EcSupportedCurvesCint->Sup.len : #), (*pubkey_p#).key.curve);
+use EcSupportedCurvesCint@ecnist @plibp2p@scrypto@secnist.nim.c x3 | T#_ = contains((EcSupportedCurvesCint) ? (EcSupportedCurvesCint->data) : NIM_NIL, (EcSupportedCurvesCint ? EcSupportedCurvesCint->Sup.len : #), (*seckey_p#).key.curve);
+
+# websock http/common: HeaderSep. readUntil copies into its environment via genericSeqAssign.
+const HeaderSep@common
+use HeaderSep@common @pwebsock@shttp@scommon.nim.c x1 | T#_ = readUntil((*(*colonenvP__#).colonup_).stream#, ((void*) ((&(*colonenvP__#).buffer#->data[((NI)#)]))), ((NI)#), HeaderSep);
+
+# chronos httpcommon: HeadersMark. readUntil copies into its environment via genericSeqAssign.
+const HeadersMark@httpcommon
+use HeadersMark@httpcommon @pchronos@sapps@shttp@shttpclient.nim.c x1 | T#_ = readUntil((*(*(*(*colonenvP__#).colonup_).req#).connection).reader, ((void*) ((&(*(*(*colonenvP__#).colonup_).req#).headersBuffer->data[((NI)#)]))), T#_, HeadersMark);
+use HeadersMark@httpcommon @pchronos@sapps@shttp@shttpserver.nim.c x1 | T#_ = readUntil((*(*(*colonenvP__#).colonup_).conn#).reader, ((void*) ((&(*(*(*colonenvP__#).colonup_).conn#).buffer->data[((NI)#)]))), T#_, HeadersMark);
+
+# libp2p pubsub: KnownLibP2PTopicsSeq. toHashSet reads openArray only.
+const KnownLibP2PTopicsSeq@pubsub
+use KnownLibP2PTopicsSeq@pubsub @plibp2p@sprotocols@spubsub@spubsub.nim.c x1 | toHashSet((KnownLibP#PTopicsSeq) ? (KnownLibP#PTopicsSeq->data) : NIM_NIL, (KnownLibP#PTopicsSeq ? KnownLibP#PTopicsSeq->Sup.len : #), (&(*(*colonenv__#).pubsub#).Sup.Sup.Sup.knownTopics));
+
+# logos_delivery backfill: LastOnlineKey and TopicKeyPrefix.
+# get/persistPut/scanPrefix copy or read; direct struct assignments use genericSeqAssign.
+const LastOnlineKey@backfill
+use LastOnlineKey@backfill @plogos_delivery@smessaging@sdelivery_service@srecv_service@sbackfill.nim.c x1 | T#_ = get((*(*colonenvP__#).colonup_).job#, ((NimStringDesc*) &TM__), LastOnlineKey);
+use LastOnlineKey@backfill @plogos_delivery@smessaging@sdelivery_service@srecv_service@sbackfill.nim.c x1 | T#_ = persistPut((*(*colonenvP__#).colonup_).job#, ((NimStringDesc*) &TM__), LastOnlineKey, T#_);
+use LastOnlineKey@backfill @plogos_delivery@smessaging@sdelivery_service@srecv_service@sbackfill.nim.c x1 | genericSeqAssign((&T#_->data[#].key), LastOnlineKey, (&NTIseqLbyteT));
+
+const TopicKeyPrefix@backfill
+use TopicKeyPrefix@backfill @plogos_delivery@smessaging@sdelivery_service@srecv_service@sbackfill.nim.c x1 | T#_ = scanPrefix((*(*colonenvP__#).colonup_).job#, ((NimStringDesc*) &TM__), TopicKeyPrefix, NIM_FALSE);
+use TopicKeyPrefix@backfill @plogos_delivery@smessaging@sdelivery_service@srecv_service@sbackfill.nim.c x1 | genericSeqAssign((&T#_->data[#].key), TopicKeyPrefix, (&NTIseqLbyteT));
+
+# libp2p noise & pubsub message: PayloadString, PubSubPrefix. amp (`&`) allocates a new seq.
+const PayloadString@noise
+use PayloadString@noise @plibp2p@sprotocols@ssecure@snoise.nim.c x1 | T#_ = amp(PayloadString, T#_);
+use PayloadString@noise @plibp2p@sprotocols@ssecure@snoise.nim.c x1 | verifyPayload_# = amp(PayloadString, T#_);
+
+const PubSubPrefix@message
+use PubSubPrefix@message @plibp2p@sprotocols@spubsub@srpc@smessage.nim.c x2 | T#_ = amp(PubSubPrefix, T#_);
+
+# libp2p minprotobuf: SupportedWireTypes. contains reads openArray only.
+const SupportedWireTypes@minprotobuf
+use SupportedWireTypes@minprotobuf @plibp2p@sprotobuf@sminprotobuf.nim.c x1 | T#_ = contains((SupportedWireTypes) ? (SupportedWireTypes->data) : NIM_NIL, (SupportedWireTypes ? SupportedWireTypes->Sup.len : #), wire_#);
+
+# Anonymous empty/const seqs: amp allocates; genericSeqAssign copies.
+const TM@@plogos_delivery@swaku@srln@srln_evm@srpc_wrapper.nim.c
+use TM@@plogos_delivery@swaku@srln@srln_evm@srpc_wrapper.nim.c @plogos_delivery@swaku@srln@srln_evm@srpc_wrapper.nim.c x1 | T#_ = amp(TM__, T#_);
+
+const TM@@plsquic@scontext@sclient.nim.c
+use TM@@plsquic@scontext@sclient.nim.c @plsquic@scontext@sclient.nim.c x1 | genericSeqAssign((&(*T#_).pendingStreams.data), TM__, (&NTIseqLpendingstreamT));
+
+const TM@@plsquic@scontext@sserver.nim.c
+use TM@@plsquic@scontext@sserver.nim.c @plsquic@scontext@sserver.nim.c x1 | genericSeqAssign((&(*T#_).pendingStreams.data), TM__, (&NTIseqLpendingstreamT));
+
+const TM@@pregex.nim.c
+use TM@@pregex.nim.c @pregex.nim.c x3 | genericSeqAssign((&(*Result).litOpt.nfa.s), TM__, (&NTIseqLnodeT));
+use TM@@pregex.nim.c @pregex.nim.c x3 | genericSeqAssign((&(*Result).namedGroups.data), TM__, (&NTIorderedkeyvaluepairseq));
+use TM@@pregex.nim.c @pregex.nim.c x3 | genericSeqAssign((&(*Result).nfa.s), TM__, (&NTIseqLnodeT));
+
+# eth discoveryv5 encoding: protocolId. eqeq and add read openArray only.
+const protocolId@encoding
+use protocolId@encoding @peth@sp2p@sdiscoveryv5@sencoding.nim.c x1 | T#_ = eqeq(((staticHeader_#) ? ((NU#*)staticHeader_#->data+(((NI)#))) : NIM_NIL), (((NI)#))-(((NI)#))+#, (protocolId) ? (protocolId->data) : NIM_NIL, (protocolId ? protocolId->Sup.len : #));
+use protocolId@encoding @peth@sp2p@sdiscoveryv5@sencoding.nim.c x1 | add((&result), (protocolId) ? (protocolId->data) : NIM_NIL, (protocolId ? protocolId->Sup.len : #));
