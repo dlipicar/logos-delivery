@@ -371,8 +371,6 @@ proc resolveDeliveryConfig*(
   var msgClientConf = resolvedCli.messagingConf
   if msgClientConf.isSome():
     var mc = msgClientConf.get()
-    if cfg.send_queue_capacity.isSome() and cfg.send_queue_capacity.get() > 0:
-      mc.sendQueueCapacity = Opt.some(uint(cfg.send_queue_capacity.get()))
     if cfg.rate_limit.isSome():
       let rl = cfg.rate_limit.get()
       mc.rateLimitEnabled = Opt.some(rl.enabled)

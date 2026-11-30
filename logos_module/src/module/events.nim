@@ -187,27 +187,12 @@ proc registerEventListeners*(
   bridge.brokerCtx = brokerCtx
   bridge.active = true
 
-  MessageQueuedEvent.listen(
-    brokerCtx,
-    proc(ev: MessageQueuedEvent) {.async: (raises: []).} =
-      if not bridge.active:
-        return
-      let rid = $ev.requestId
-      for corr in bridge.correlations.lookup(rid):
-        discard bridge.services.publish(
-          DeliveryMessageQueuedEvent(
-            correlation: corr, request_id: rid, message_hash: ev.messageHash
-          )
-        ),
-  ).isOkOr:
-    return err("MessageQueuedEvent.listen failed: " & $error)
-
   MessageSentEvent.listen(
     brokerCtx,
     proc(ev: MessageSentEvent) {.async: (raises: []).} =
       if not bridge.active:
         return
-      let rid = $ev.requestId
+      let rid = ev.messageHash
       for corr in bridge.correlations.lookup(rid):
         discard bridge.services.publish(
           DeliveryMessageSentEvent(
@@ -222,7 +207,7 @@ proc registerEventListeners*(
     proc(ev: MessagePropagatedEvent) {.async: (raises: []).} =
       if not bridge.active:
         return
-      let rid = $ev.requestId
+      let rid = ev.messageHash
       for corr in bridge.correlations.lookup(rid):
         discard bridge.services.publish(
           DeliveryMessagePropagatedEvent(
@@ -237,7 +222,7 @@ proc registerEventListeners*(
     proc(ev: MessageErrorEvent) {.async: (raises: []).} =
       if not bridge.active:
         return
-      let rid = $ev.requestId
+      let rid = ev.messageHash
       let (reason, retryable) = classifyMessageError(ev.error)
       let det = clipDetail(ev.error)
       for corr in bridge.correlations.lookup(rid):
@@ -289,7 +274,6 @@ proc dropEventListeners*(bridge: EventBridge) {.async: (raises: []).} =
     return
   bridge.active = false
   if bridge.brokerCtx != DefaultBrokerContext:
-    await MessageQueuedEvent.dropAllListeners(bridge.brokerCtx)
     await MessageSentEvent.dropAllListeners(bridge.brokerCtx)
     await MessagePropagatedEvent.dropAllListeners(bridge.brokerCtx)
     await MessageErrorEvent.dropAllListeners(bridge.brokerCtx)

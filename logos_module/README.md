@@ -1,7 +1,7 @@
 # `delivery_module`
 
 Logos Delivery (`Waku` + `Messaging` layers) packaged as a confined Logos Core module
-(`logos_module/` on branch `logos-core-module` of `logos-delivery`, base `d20ee361`).
+(`logos_module/` on branch `logos-core-module` of `logos-delivery`, base `v0.41.1` / `afdfc7e5`).
 
 ## Design summary
 

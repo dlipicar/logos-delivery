@@ -1,19 +1,31 @@
 # delivery_module's reviewed list for the C scan of Nim draft 226 (DECISIONS I160;
 # tools/constscan.nim, plan §8, Fable's F11).
 #
-# Reviewed 2026-11-30 (N-5d.5): logos-delivery d20ee361 with its 50-package lock,
-# logos-sdk-common v0.1.0, logos-sdk-nim v0.2.0, Nim 2.2.14 refc release on x86_64-linux.
+# Reviewed 2026-11-30 (v0.41.1 / afdfc7e5): logos-delivery afdfc7e5 with its 48-package lock
+# (nim-libp2p 2.5.1), logos-sdk-common v0.1.0, logos-sdk-nim v0.2.0, Nim 2.2.14 refc release
+# on x86_64-linux.
 #
-# Exactly one `store` exists across the entire closure: `DefaultFallbackServers` in
-# `online_monitor.nim` (the draft 226 site, L13). `delivery_module` guarantees it is
-# unreachable by requiring `dns_name_servers` to contain at least one IP address at `_init`
-# (src/module/config.nim). Every other entry is read-only or copies via `genericSeqAssign`.
+# Two `store` sites exist across the entire closure, both unreachable in `delivery_module`:
+# 1. `DefaultFallbackServers` in `online_monitor.nim` (the draft 226 site, L13): unreachable
+#    because `delivery_module` requires `dns_name_servers` to contain at least one IP address
+#    at `_init` (src/module/config.nim).
+# 2. `DefaultDnsServers` in `libp2p/nameresolving/nameservers.nim` (`getSystemNameServers`):
+#    unreachable because `waku_switch.nim` always passes `.withNameResolver(...)`
+#    (`NameResolverKind.Custom`), so `SwitchBuilder.build` never enters `NameResolverKind.System`
+#    or `libp2p`'s `SystemResolver.new`.
+# Every other entry is read-only or copies via `genericSeqAssign`.
 
 # chronos streams/chunkstream: CRLF. eqeq reads; readUntil/write copy via genericSeqAssign.
 const CRLF@chunkstream
 use CRLF@chunkstream @pchronos@sstreams@schunkstream.nim.c x1 | T#_ = eqeq((*colonenvP__#).buffer#, #, (CRLF) ? (CRLF->data) : NIM_NIL, (CRLF ? CRLF->Sup.len : #));
 use CRLF@chunkstream @pchronos@sstreams@schunkstream.nim.c x1 | T#_ = readUntil((*(*(*colonenvP__#).colonup_).rstream#).Sup.rsource, ((void*) ((&(*colonenvP__#).buffer#[(((NI)#))- #]))), ((NI)#), CRLF);
 use CRLF@chunkstream @pchronos@sstreams@schunkstream.nim.c x2 | T#_ = write((*(*(*colonenvP__#).colonup_).wstream#).Sup.wsource, CRLF, ((NI)-#));
+
+# libp2p 2.5.1 nameresolving/nameservers: DefaultDnsServers (getSystemNameServers).
+# Unreachable in delivery_module: waku_switch.nim always sets withNameResolver (Custom),
+# never entering libp2p's SystemResolver.new.
+const DefaultDnsServers@nameservers
+store DefaultDnsServers@nameservers @plibp2p@snameresolving@snameservers.nim.c x1 | result = DefaultDnsServers;
 
 # logos_delivery system_resolver & online_monitor: DefaultFallbackServers.
 # The single draft 226 store in online_monitor.nim is guarded unreachable by requiring
@@ -58,10 +70,6 @@ use PayloadString@noise @plibp2p@sprotocols@ssecure@snoise.nim.c x1 | verifyPayl
 
 const PubSubPrefix@message
 use PubSubPrefix@message @plibp2p@sprotocols@spubsub@srpc@smessage.nim.c x2 | T#_ = amp(PubSubPrefix, T#_);
-
-# libp2p minprotobuf: SupportedWireTypes. contains reads openArray only.
-const SupportedWireTypes@minprotobuf
-use SupportedWireTypes@minprotobuf @plibp2p@sprotobuf@sminprotobuf.nim.c x1 | T#_ = contains((SupportedWireTypes) ? (SupportedWireTypes->data) : NIM_NIL, (SupportedWireTypes ? SupportedWireTypes->Sup.len : #), wire_#);
 
 # Anonymous empty/const seqs: amp allocates; genericSeqAssign copies.
 const TM@@plogos_delivery@swaku@srln@srln_evm@srpc_wrapper.nim.c

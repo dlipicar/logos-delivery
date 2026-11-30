@@ -140,7 +140,7 @@ let
 
       mkdir -p build
       nim c --parallelBuild:''${NIX_BUILD_CORES:-4} --hints:off --mm:refc -d:release \
-        -d:noSignalHandler -d:git_version=d20ee361 \
+        -d:noSignalHandler -d:git_version=afdfc7e5 \
         --import:logos_sdk_common/base/hostsignals \
         ${exportsFlag} ${libraryLinkFlags} --app:lib --nimMainPrefix:liblogos_delivery_module \
         --nimcache:$TMPDIR/nimcache-library -o:build/liblogos_delivery_module.${ext} \
@@ -251,7 +251,7 @@ let
         runHook preBuild
         export HOME=$TMPDIR
         nim c -r --parallelBuild:''${NIX_BUILD_CORES:-4} --hints:off \
-          --mm:refc -d:release -d:git_version=d20ee361 ${extraFlags} ${cxxFlags} \
+          --mm:refc -d:release -d:git_version=afdfc7e5 ${extraFlags} ${cxxFlags} \
           --nimcache:$TMPDIR/nimcache --outdir:$TMPDIR/out \
           logos_module/tests/${file}
         runHook postBuild

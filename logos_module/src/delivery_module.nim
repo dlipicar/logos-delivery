@@ -429,25 +429,26 @@ proc `send`*(
         )
       )
   if sendRes.isErr:
-    let lower = sendRes.error.toLowerAscii()
+    let err = sendRes.error
     let code =
-      if "queue full" in lower:
-        DeliveryFailureCodeKind.Queue_full
-      elif "not started" in lower or "not running" in lower:
+      case err.kind
+      of dtypes.SendErrorKind.NotStarted:
         DeliveryFailureCodeKind.Not_started
-      elif "invalid" in lower or "topic" in lower:
+      of dtypes.SendErrorKind.QueueFull:
+        DeliveryFailureCodeKind.Queue_full
+      of dtypes.SendErrorKind.NoShardMapsContentTopic, dtypes.SendErrorKind.TooLarge:
         DeliveryFailureCodeKind.Invalid_argument
-      else:
+      of dtypes.SendErrorKind.NotConnected, dtypes.SendErrorKind.RateLimited:
         DeliveryFailureCodeKind.Unavailable
     return ok(
       DeliverySendResponse(
         kind: DeliverySendResponseKind.Map_failure,
         arm_Map_failure: DeliverySendResponseARMapFailureMap(
-          failure: fail(code, sendRes.error)
+          failure: fail(code, $err)
         ),
       )
     )
-  let rid = $sendRes.get
+  let rid = sendRes.get.to0xHex()
   # T l.833 / F13: `enqueue` never emits synchronously, so recording here guarantees
   # every subsequent message event for `rid` carries the caller's correlation token.
   let corr = request.correlation.get(@[])
