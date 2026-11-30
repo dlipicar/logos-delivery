@@ -127,14 +127,9 @@ proc setupSwitchServices*(
     else:
       Service(autonatService)
 
+  # Switch.start configures and starts every service that is in this list, so
+  # the service must be added before the node starts.
   node.switch.services.add(newService)
-
-  # libp2p runs Service.setup only at build time.
-  # This service attaches after build, so run its setup here.
-  try:
-    newService.setup(node.switch)
-  except ServiceSetupError as e:
-    error "failed to set up libp2p switch service", error = e.msg
 
 ## Initialisation
 
@@ -594,7 +589,9 @@ proc start*(waku: Waku): Future[Result[void, string]] {.async: (raises: []).} =
     waku.wakuDiscv5 = waku.discv5Discovery.inner
 
     if not waku.node.wakuPeerExchange.isNil():
-      waku.node.wakuPeerExchange.startCacheRefresh(waku.wakuDiscv5.randomWalk())
+      waku.node.wakuPeerExchange.startCacheRefresh(
+        waku.wakuDiscv5.randomWalk(), waku.wakuDiscv5.discv5Ping()
+      )
 
     let discoveryInfo = (await waku.discv5Discovery.backendInfo()).valueOr:
       return err("failed to read discv5 backend info: " & error)
