@@ -13,6 +13,7 @@ switch("define", "chronicles_colors=none")
 # Delivery library feature defines (matching library/config.nims without nim-ffi).
 switch("define", "discv5_protocol_id=d5waku")
 switch("define", "libp2p_quic_support")
+switch("define", "metrics")
 switch("deepcopy", "on")
 
 # Keep unused-import checks off under logos_module/ (as libp2p_module addition 3:

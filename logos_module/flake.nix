@@ -10,11 +10,10 @@
 
   inputs = {
     logos-sdk-common = {
-      url = "github:logos-co/logos-sdk-common/f99f545d8ac485f69cb35db4285f9a51cb19c073";
+      url = "github:logos-co/logos-sdk-common/1da5c8cf87a5e8f35c05389511dbaa4234d1f1bd";
     };
     logos-sdk-nim = {
       url = "github:logos-co/logos-sdk-nim/bd6c67f7a2ca3abf1c07b9e3be0fbad65a466ed7";
-      inputs.logos-sdk-common.follows = "logos-sdk-common";
       inputs.nixpkgs.follows = "logos-sdk-common/nixpkgs";
     };
     nixpkgs.follows = "logos-sdk-common/nixpkgs";

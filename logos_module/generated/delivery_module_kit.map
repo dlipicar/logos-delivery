@@ -18,5 +18,7 @@
     logos_delivery_module_CALL_delivery_Subscribe;
     logos_delivery_module_CALL_delivery_Unsubscribe;
     logos_delivery_module_CALL_delivery_Version;
+    logos_delivery_module_CALL_lcn_NS_metrics_source_Collect_metrics;
+    logos_delivery_module_CALL_lcn_NS_metrics_source_Collect_open_metrics_text;
   local: *;
 };

@@ -17,6 +17,7 @@
 
 import std/strutils
 import pkg/chronos
+import pkg/metrics
 import pkg/results
 import pkg/libp2p/crypto/crypto
 
@@ -481,6 +482,15 @@ proc `subscribe`*(
         ),
       )
     )
+  if m.node.isNil or m.node.messagingClient.isNil:
+    return ok(
+      DeliverySubscribeResponse(
+        kind: DeliverySubscribeResponseKind.Map_failure,
+        arm_Map_failure: DeliverySubscribeResponseARMapFailureMap(
+          failure: fail(DeliveryFailureCodeKind.Unavailable, "messaging layer not mounted")
+        ),
+      )
+    )
   let res =
     try:
       await m.node.messagingClient.subscribe(ContentTopic(request.content_topic))
@@ -533,6 +543,15 @@ proc `unsubscribe`*(
         kind: DeliveryUnsubscribeResponseKind.Map_failure,
         arm_Map_failure: DeliveryUnsubscribeResponseARMapFailureMap(
           failure: fail(DeliveryFailureCodeKind.Not_started, "node is " & $m.state)
+        ),
+      )
+    )
+  if m.node.isNil or m.node.messagingClient.isNil:
+    return ok(
+      DeliveryUnsubscribeResponse(
+        kind: DeliveryUnsubscribeResponseKind.Map_failure,
+        arm_Map_failure: DeliveryUnsubscribeResponseARMapFailureMap(
+          failure: fail(DeliveryFailureCodeKind.Unavailable, "messaging layer not mounted")
         ),
       )
     )
@@ -709,5 +728,92 @@ proc `version`*(
         ),
     )
   )
+
+const
+  MaxMetricsDetailLen = 256
+  MaxOpenMetricsTextBytes = 1_048_576
+
+func metricsFail(
+    code: LcnNSMetricsSourceFailureCodeChoiceKind, detail = ""
+): LcnNSMetricsSourceFailure =
+  let clipped =
+    if detail.len == 0:
+      Opt.none(string)
+    elif detail.len <= MaxMetricsDetailLen:
+      Opt.some(detail)
+    else:
+      Opt.some(detail[0 ..< MaxMetricsDetailLen])
+  LcnNSMetricsSourceFailure(
+    code: LcnNSMetricsSourceFailureCodeChoice(kind: code),
+    detail: clipped,
+  )
+
+proc `collect_metrics`*(
+    m: DeliveryModule, request: LcnNSMetricsSourceCollectMetricsRequest
+): Result[LcnNSMetricsSourceCollectMetricsResponse, InvocationFailure] =
+  ok(
+    LcnNSMetricsSourceCollectMetricsResponse(
+      kind: LcnNSMetricsSourceCollectMetricsResponseKind.Map_failure,
+      arm_Map_failure: LcnNSMetricsSourceCollectMetricsResponseARMapFailureMap(
+        failure: metricsFail(
+          LcnNSMetricsSourceFailureCodeChoiceKind.Unavailable,
+          "use collect_open_metrics_text",
+        )
+      ),
+    )
+  )
+
+proc `collect_open_metrics_text`*(
+    m: DeliveryModule, request: LcnNSMetricsSourceCollectOpenMetricsTextRequest
+): Result[LcnNSMetricsSourceCollectOpenMetricsTextResponse, InvocationFailure] =
+  when not defined(metrics):
+    return ok(
+      LcnNSMetricsSourceCollectOpenMetricsTextResponse(
+        kind: LcnNSMetricsSourceCollectOpenMetricsTextResponseKind.Map_failure,
+        arm_Map_failure: LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap(
+          failure: metricsFail(
+            LcnNSMetricsSourceFailureCodeChoiceKind.Metrics_off,
+            "metrics disabled at compile time",
+          )
+        ),
+      )
+    )
+  else:
+    var text = ""
+    {.cast(gcsafe).}:
+      try:
+        text = defaultRegistry.toText()
+      except CatchableError as e:
+        return ok(
+          LcnNSMetricsSourceCollectOpenMetricsTextResponse(
+            kind: LcnNSMetricsSourceCollectOpenMetricsTextResponseKind.Map_failure,
+            arm_Map_failure: LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap(
+              failure: metricsFail(
+                LcnNSMetricsSourceFailureCodeChoiceKind.Failed,
+                e.msg,
+              )
+            ),
+          )
+        )
+    if text.len > MaxOpenMetricsTextBytes:
+      return ok(
+        LcnNSMetricsSourceCollectOpenMetricsTextResponse(
+          kind: LcnNSMetricsSourceCollectOpenMetricsTextResponseKind.Map_failure,
+          arm_Map_failure: LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap(
+            failure: metricsFail(
+              LcnNSMetricsSourceFailureCodeChoiceKind.Too_large,
+              "openmetrics payload exceeds 1 MiB",
+            )
+          ),
+        )
+      )
+    ok(
+      LcnNSMetricsSourceCollectOpenMetricsTextResponse(
+        kind: LcnNSMetricsSourceCollectOpenMetricsTextResponseKind.Map_text,
+        arm_Map_text: LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap(
+          text: text
+        ),
+      )
+    )
 
 exportDeliveryModule(DeliveryModule)

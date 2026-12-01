@@ -10,8 +10,8 @@ import logos_sdk_common/codegen/common_types
 export nimrt, common_types
 
 const
-  primaryDocument = "; -- metadata --\x0A_module = \"delivery_module\"\x0A\x0A; delivery_module v1: logos-delivery (Waku + Messaging layers) as a confined Logos Core\x0A; module (plan \xC2\xA73.3, \xC2\xA73.7; DECISIONS G531-G537, G97, G99, G100; owner Q4 (a), Q5 (a)).\x0A;\x0A; Lifecycle (G537; Q5 (a)):\x0A; - `_init` resolves and validates the typed configuration (refusing on-chain RLN and\x0A;   disabled RLN validation), installs the RLN bridge (when `rln` or `mix_rln` is\x0A;   configured), constructs `LogosDelivery`, checks that the external RLN backend mounted,\x0A;   installs the service-discovery bridge (when `discovery = \"libp2p-module\"`), starts\x0A;   the node asynchronously on the module thread, and returns immediately.\x0A; - `node_state` and `node_state_changed_event` report `starting` -> `running`, or\x0A;   `failed` with a reason. `ready` in the Runtime is not `running`: callers wait on\x0A;   `node_state`.\x0A; - `stop` is the declared preparation method (R l.3739), bounded at 15 s by the\x0A;   discovery bridge. `start` starts a stopped node again.\x0A;\x0A; Subscriptions are the node\'s, not the caller\'s (F13): delivery keeps one set of content\x0A; topics per shard with no reference count. A second `subscribe` is a no-op, and one\x0A; `unsubscribe` ends the topic for every consumer. `message_received_event` is an\x0A; ordinary event delivered to every subscriber.\x0A;\x0A; Correlation (T l.833, F13):\x0A; 1. An empty `correlation` (`\"\"`, 0 bytes) means the caller does not correlate; two\x0A;    concurrent sends with empty correlation cannot be told apart before their Responses.\x0A; 2. Folded sends: a message already in delivery\'s send queue receives the queued task\'s\x0A;    `request_id`. Two sends can therefore share one `request_id` with two correlation\x0A;    values; the module keeps a set per `request_id` and publishes each message event\x0A;    once per correlation value.\x0A; 3. Bounded map: the correlation map is bounded by delivery\'s send queue capacity and\x0A;    by age; an event whose entry was evicted carries the empty `correlation`.\x0A; 4. Ordinary events: every subscriber sees every send\'s events and correlation values.\x0A;    Callers should use at least 16 random bytes and match on `request_id` after the\x0A;    Response arrives.\x0A;\x0A; No method takes a filesystem path (G99).\x0A\x0A; -- common types --\x0A\x0Adelivery.failure = {\x0A  code: delivery.failure_code,\x0A  ? detail: tstr .size (1..512),\x0A}\x0A\x0Adelivery.failure_code =\x0A  \"not-started\" /\x0A  \"invalid-argument\" /\x0A  \"already-running\" /\x0A  \"stopping\" /\x0A  \"queue-full\" /\x0A  \"unavailable\" /\x0A  \"failed\"\x0A\x0Adelivery.node_status =\x0A  \"starting\" /\x0A  \"running\" /\x0A  \"stopping\" /\x0A  \"stopped\" /\x0A  \"failed\"\x0A\x0Adelivery.connectivity_status =\x0A  \"disconnected\" /\x0A  \"partially-connected\" /\x0A  \"connected\"\x0A\x0A; Caller-chosen correlation token echoed in `send`\'s message events (T l.833, F13).\x0Adelivery.correlation = bstr .size (0..32)\x0A\x0Adelivery.content_topic = tstr .size (1..512)\x0A\x0Adelivery.request_id = tstr .size (1..128)\x0A\x0Adelivery.message_hash = tstr .size (0..130)\x0A\x0Adelivery.message_source = \"live\" / \"history\"\x0A\x0A; Typed failure classification for `message_error_event`. RLN send failures (L14) carry\x0A; an `rln-*` reason with `retryable: true`; retrying is a new `send` that spends a new\x0A; message id from the epoch budget.\x0Adelivery.message_error_reason =\x0A  \"rln-validation-failed\" /\x0A  \"rln-proof-failed\" /\x0A  \"rln-not-ready\" /\x0A  \"rln-budget-exhausted\" /\x0A  \"queue-full\" /\x0A  \"expired\" /\x0A  \"no-peers\" /\x0A  \"failed\"\x0A\x0Adelivery.node_info_id =\x0A  \"version\" /\x0A  \"module-version\" /\x0A  \"peer-id\" /\x0A  \"enr\" /\x0A  \"multiaddrs\" /\x0A  \"bound-ports\" /\x0A  \"mix-pub-key\" /\x0A  \"max-message-size\" /\x0A  \"is-running\" /\x0A  \"store-nodes\" /\x0A  \"rln-refused-calls\" /\x0A  \"rln-mounted\" /\x0A  \"mix-rln-mounted\"\x0A\x0A; -- lifecycle --\x0A\x0A; Starts a stopped (or previously failed-to-start) node. Returns the resulting node state.\x0A; If already running, returns `state: \"running\"` (idempotent).\x0Adelivery.start_request = {}\x0A\x0Adelivery.start_response =\x0A  { state: delivery.node_status } /\x0A  { failure: delivery.failure }\x0A\x0A; Declared preparation method (R l.3739). Stops channels, messaging, and Waku in reverse\x0A; order. With plugin discovery, waiting verbs are woken first and `stop`/`stop_advertising`\x0A; are bounded at 5 s each, keeping total stop under 15 s (G534, G548).\x0Adelivery.stop_request = {}\x0A\x0Adelivery.stop_response =\x0A  { state: delivery.node_status, was_running: bool } /\x0A  { failure: delivery.failure }\x0A\x0A; Current inner node state. Always callable, including while starting or after stop.\x0Adelivery.node_state_request = {}\x0A\x0Adelivery.node_state_response =\x0A  { state: delivery.node_status, ? reason: tstr .size (1..512) } /\x0A  { failure: delivery.failure }\x0A\x0A; -- messaging --\x0A\x0A; Enqueues a message for delivery and returns delivery\'s `request_id` immediately without\x0A; suspending. Answers `not-started` before `start` completes (G97 (b)).\x0Adelivery.send_request = {\x0A  content_topic: delivery.content_topic,\x0A  payload: bstr .size (0..1048576),\x0A  ? correlation: delivery.correlation,\x0A  ? ephemeral: bool,\x0A}\x0A\x0Adelivery.send_response =\x0A  { request_id: delivery.request_id } /\x0A  { failure: delivery.failure }\x0A\x0A; Subscribes the node to `content_topic`. Node-wide (F13). Answers `not-started` before\x0A; `start` completes.\x0Adelivery.subscribe_request = {\x0A  content_topic: delivery.content_topic,\x0A}\x0A\x0Adelivery.subscribe_response =\x0A  {} /\x0A  { failure: delivery.failure }\x0A\x0A; Unsubscribes the node from `content_topic`. Node-wide (F13). Answers `not-started`\x0A; before `start` completes.\x0Adelivery.unsubscribe_request = {\x0A  content_topic: delivery.content_topic,\x0A}\x0A\x0Adelivery.unsubscribe_response =\x0A  {} /\x0A  { failure: delivery.failure }\x0A\x0A; -- health and inspection --\x0A\x0A; Current node connectivity status. Answers `not-started` before `start` completes.\x0Adelivery.connection_status_request = {}\x0A\x0Adelivery.connection_status_response =\x0A  { status: delivery.connectivity_status } /\x0A  { failure: delivery.failure }\x0A\x0A; Queries a single typed inspection field of the node.\x0Adelivery.node_info_request = {\x0A  field: delivery.node_info_id,\x0A}\x0A\x0Adelivery.node_info_response =\x0A  { field: delivery.node_info_id, value: tstr .size (0..65536) } /\x0A  { failure: delivery.failure }\x0A\x0A; Lists all supported `node_info` field ids.\x0Adelivery.available_node_info_ids_request = {}\x0A\x0Adelivery.available_node_info_ids_response =\x0A  { ids: [* delivery.node_info_id] } /\x0A  { failure: delivery.failure }\x0A\x0A; Library and module versions.\x0Adelivery.version_request = {}\x0A\x0Adelivery.version_response =\x0A  {\x0A    library_version: tstr .size (1..64),\x0A    module_version: tstr .size (1..64),\x0A  } /\x0A  { failure: delivery.failure }\x0A\x0A; -- events --\x0A\x0A; A send was parked because the epoch\'s rate-limit budget is exhausted.\x0Adelivery.message_queued_event = {\x0A  correlation: delivery.correlation,\x0A  request_id: delivery.request_id,\x0A  message_hash: delivery.message_hash,\x0A}\x0A\x0A; A send was confirmed by a Store node (or Mix exit) when reliability is enabled.\x0Adelivery.message_sent_event = {\x0A  correlation: delivery.correlation,\x0A  request_id: delivery.request_id,\x0A  message_hash: delivery.message_hash,\x0A}\x0A\x0A; A send was propagated to neighbouring relay/lightpush peers.\x0Adelivery.message_propagated_event = {\x0A  correlation: delivery.correlation,\x0A  request_id: delivery.request_id,\x0A  message_hash: delivery.message_hash,\x0A}\x0A\x0A; A send failed. RLN failures carry an `rln-*` reason with `retryable: true` (L14).\x0Adelivery.message_error_event = {\x0A  correlation: delivery.correlation,\x0A  request_id: delivery.request_id,\x0A  message_hash: delivery.message_hash,\x0A  reason: delivery.message_error_reason,\x0A  retryable: bool,\x0A  ? detail: tstr .size (1..512),\x0A}\x0A\x0A; A message arrived on a subscribed content topic (live or recovered from Store).\x0Adelivery.message_received_event = {\x0A  message_hash: delivery.message_hash,\x0A  content_topic: delivery.content_topic,\x0A  payload: bstr .size (0..1048576),\x0A  timestamp_ns: int64,\x0A  source: delivery.message_source,\x0A}\x0A\x0A; Overall connectivity changed (`disconnected`, `partially-connected`, `connected`).\x0Adelivery.connection_status_changed_event = {\x0A  status: delivery.connectivity_status,\x0A}\x0A\x0A; Inner node lifecycle state changed (`starting`, `running`, `stopping`, `stopped`, `failed`).\x0Adelivery.node_state_changed_event = {\x0A  state: delivery.node_status,\x0A  ? reason: tstr .size (1..512),\x0A}\x0A"
-  interfaceDocuments: array[0, string] = []
+  primaryDocument = "; -- metadata --\x0A_module = \"delivery_module\"\x0A_implements = [\x0A  h\'3ada1c27f23d15cce47a06364185cf528b5131f94025a5ba4e66434b4b381cd3\',\x0A]\x0A\x0A; delivery_module v1: logos-delivery (Waku + Messaging layers) as a confined Logos Core\x0A; module (plan \xC2\xA73.3, \xC2\xA73.7; DECISIONS G531-G537, G97, G99, G100; owner Q4 (a), Q5 (a)).\x0A;\x0A; Lifecycle (G537; Q5 (a)):\x0A; - `_init` resolves and validates the typed configuration (refusing on-chain RLN and\x0A;   disabled RLN validation), installs the RLN bridge (when `rln` or `mix_rln` is\x0A;   configured), constructs `LogosDelivery`, checks that the external RLN backend mounted,\x0A;   installs the service-discovery bridge (when `discovery = \"libp2p-module\"`), starts\x0A;   the node asynchronously on the module thread, and returns immediately.\x0A; - `node_state` and `node_state_changed_event` report `starting` -> `running`, or\x0A;   `failed` with a reason. `ready` in the Runtime is not `running`: callers wait on\x0A;   `node_state`.\x0A; - `stop` is the declared preparation method (R l.3739), bounded at 15 s by the\x0A;   discovery bridge. `start` starts a stopped node again.\x0A;\x0A; Subscriptions are the node\'s, not the caller\'s (F13): delivery keeps one set of content\x0A; topics per shard with no reference count. A second `subscribe` is a no-op, and one\x0A; `unsubscribe` ends the topic for every consumer. `message_received_event` is an\x0A; ordinary event delivered to every subscriber.\x0A;\x0A; Correlation (T l.833, F13):\x0A; 1. An empty `correlation` (`\"\"`, 0 bytes) means the caller does not correlate; two\x0A;    concurrent sends with empty correlation cannot be told apart before their Responses.\x0A; 2. Folded sends: a message already in delivery\'s send queue receives the queued task\'s\x0A;    `request_id`. Two sends can therefore share one `request_id` with two correlation\x0A;    values; the module keeps a set per `request_id` and publishes each message event\x0A;    once per correlation value.\x0A; 3. Bounded map: the correlation map is bounded by delivery\'s send queue capacity and\x0A;    by age; an event whose entry was evicted carries the empty `correlation`.\x0A; 4. Ordinary events: every subscriber sees every send\'s events and correlation values.\x0A;    Callers should use at least 16 random bytes and match on `request_id` after the\x0A;    Response arrives.\x0A;\x0A; No method takes a filesystem path (G99).\x0A\x0A; -- common types --\x0A\x0Adelivery.failure = {\x0A  code: delivery.failure_code,\x0A  ? detail: tstr .size (1..512),\x0A}\x0A\x0Adelivery.failure_code =\x0A  \"not-started\" /\x0A  \"invalid-argument\" /\x0A  \"already-running\" /\x0A  \"stopping\" /\x0A  \"queue-full\" /\x0A  \"unavailable\" /\x0A  \"failed\"\x0A\x0Adelivery.node_status =\x0A  \"starting\" /\x0A  \"running\" /\x0A  \"stopping\" /\x0A  \"stopped\" /\x0A  \"failed\"\x0A\x0Adelivery.connectivity_status =\x0A  \"disconnected\" /\x0A  \"partially-connected\" /\x0A  \"connected\"\x0A\x0A; Caller-chosen correlation token echoed in `send`\'s message events (T l.833, F13).\x0Adelivery.correlation = bstr .size (0..32)\x0A\x0Adelivery.content_topic = tstr .size (1..512)\x0A\x0Adelivery.request_id = tstr .size (1..128)\x0A\x0Adelivery.message_hash = tstr .size (0..130)\x0A\x0Adelivery.message_source = \"live\" / \"history\"\x0A\x0A; Typed failure classification for `message_error_event`. RLN send failures (L14) carry\x0A; an `rln-*` reason with `retryable: true`; retrying is a new `send` that spends a new\x0A; message id from the epoch budget.\x0Adelivery.message_error_reason =\x0A  \"rln-validation-failed\" /\x0A  \"rln-proof-failed\" /\x0A  \"rln-not-ready\" /\x0A  \"rln-budget-exhausted\" /\x0A  \"queue-full\" /\x0A  \"expired\" /\x0A  \"no-peers\" /\x0A  \"failed\"\x0A\x0Adelivery.node_info_id =\x0A  \"version\" /\x0A  \"module-version\" /\x0A  \"peer-id\" /\x0A  \"enr\" /\x0A  \"multiaddrs\" /\x0A  \"bound-ports\" /\x0A  \"mix-pub-key\" /\x0A  \"max-message-size\" /\x0A  \"is-running\" /\x0A  \"store-nodes\" /\x0A  \"rln-refused-calls\" /\x0A  \"rln-mounted\" /\x0A  \"mix-rln-mounted\"\x0A\x0A; -- lifecycle --\x0A\x0A; Starts a stopped (or previously failed-to-start) node. Returns the resulting node state.\x0A; If already running, returns `state: \"running\"` (idempotent).\x0Adelivery.start_request = {}\x0A\x0Adelivery.start_response =\x0A  { state: delivery.node_status } /\x0A  { failure: delivery.failure }\x0A\x0A; Declared preparation method (R l.3739). Stops channels, messaging, and Waku in reverse\x0A; order. With plugin discovery, waiting verbs are woken first and `stop`/`stop_advertising`\x0A; are bounded at 5 s each, keeping total stop under 15 s (G534, G548).\x0Adelivery.stop_request = {}\x0A\x0Adelivery.stop_response =\x0A  { state: delivery.node_status, was_running: bool } /\x0A  { failure: delivery.failure }\x0A\x0A; Current inner node state. Always callable, including while starting or after stop.\x0Adelivery.node_state_request = {}\x0A\x0Adelivery.node_state_response =\x0A  { state: delivery.node_status, ? reason: tstr .size (1..512) } /\x0A  { failure: delivery.failure }\x0A\x0A; -- messaging --\x0A\x0A; Enqueues a message for delivery and returns delivery\'s `request_id` immediately without\x0A; suspending. Answers `not-started` before `start` completes (G97 (b)).\x0Adelivery.send_request = {\x0A  content_topic: delivery.content_topic,\x0A  payload: bstr .size (0..1048576),\x0A  ? correlation: delivery.correlation,\x0A  ? ephemeral: bool,\x0A}\x0A\x0Adelivery.send_response =\x0A  { request_id: delivery.request_id } /\x0A  { failure: delivery.failure }\x0A\x0A; Subscribes the node to `content_topic`. Node-wide (F13). Answers `not-started` before\x0A; `start` completes.\x0Adelivery.subscribe_request = {\x0A  content_topic: delivery.content_topic,\x0A}\x0A\x0Adelivery.subscribe_response =\x0A  {} /\x0A  { failure: delivery.failure }\x0A\x0A; Unsubscribes the node from `content_topic`. Node-wide (F13). Answers `not-started`\x0A; before `start` completes.\x0Adelivery.unsubscribe_request = {\x0A  content_topic: delivery.content_topic,\x0A}\x0A\x0Adelivery.unsubscribe_response =\x0A  {} /\x0A  { failure: delivery.failure }\x0A\x0A; -- health and inspection --\x0A\x0A; Current node connectivity status. Answers `not-started` before `start` completes.\x0Adelivery.connection_status_request = {}\x0A\x0Adelivery.connection_status_response =\x0A  { status: delivery.connectivity_status } /\x0A  { failure: delivery.failure }\x0A\x0A; Queries a single typed inspection field of the node.\x0Adelivery.node_info_request = {\x0A  field: delivery.node_info_id,\x0A}\x0A\x0Adelivery.node_info_response =\x0A  { field: delivery.node_info_id, value: tstr .size (0..65536) } /\x0A  { failure: delivery.failure }\x0A\x0A; Lists all supported `node_info` field ids.\x0Adelivery.available_node_info_ids_request = {}\x0A\x0Adelivery.available_node_info_ids_response =\x0A  { ids: [* delivery.node_info_id] } /\x0A  { failure: delivery.failure }\x0A\x0A; Library and module versions.\x0Adelivery.version_request = {}\x0A\x0Adelivery.version_response =\x0A  {\x0A    library_version: tstr .size (1..64),\x0A    module_version: tstr .size (1..64),\x0A  } /\x0A  { failure: delivery.failure }\x0A\x0A; -- events --\x0A\x0A; A send was parked because the epoch\'s rate-limit budget is exhausted.\x0Adelivery.message_queued_event = {\x0A  correlation: delivery.correlation,\x0A  request_id: delivery.request_id,\x0A  message_hash: delivery.message_hash,\x0A}\x0A\x0A; A send was confirmed by a Store node (or Mix exit) when reliability is enabled.\x0Adelivery.message_sent_event = {\x0A  correlation: delivery.correlation,\x0A  request_id: delivery.request_id,\x0A  message_hash: delivery.message_hash,\x0A}\x0A\x0A; A send was propagated to neighbouring relay/lightpush peers.\x0Adelivery.message_propagated_event = {\x0A  correlation: delivery.correlation,\x0A  request_id: delivery.request_id,\x0A  message_hash: delivery.message_hash,\x0A}\x0A\x0A; A send failed. RLN failures carry an `rln-*` reason with `retryable: true` (L14).\x0Adelivery.message_error_event = {\x0A  correlation: delivery.correlation,\x0A  request_id: delivery.request_id,\x0A  message_hash: delivery.message_hash,\x0A  reason: delivery.message_error_reason,\x0A  retryable: bool,\x0A  ? detail: tstr .size (1..512),\x0A}\x0A\x0A; A message arrived on a subscribed content topic (live or recovered from Store).\x0Adelivery.message_received_event = {\x0A  message_hash: delivery.message_hash,\x0A  content_topic: delivery.content_topic,\x0A  payload: bstr .size (0..1048576),\x0A  timestamp_ns: int64,\x0A  source: delivery.message_source,\x0A}\x0A\x0A; Overall connectivity changed (`disconnected`, `partially-connected`, `connected`).\x0Adelivery.connection_status_changed_event = {\x0A  status: delivery.connectivity_status,\x0A}\x0A\x0A; Inner node lifecycle state changed (`starting`, `running`, `stopping`, `stopped`, `failed`).\x0Adelivery.node_state_changed_event = {\x0A  state: delivery.node_status,\x0A  ? reason: tstr .size (1..512),\x0A}\x0A"
+  interfaceDocuments: array[1, string] = ["; -- metadata --\x0A_interface = \"lcn.metrics_source\"\x0A\x0A; Shared metrics scrape contract implemented by node modules (Blockchain,\x0A; Storage, Delivery, etc.) and consumed by `openmetrics_module` over\x0A; least-privilege Logos Core Runtime routes.\x0A\x0Alcn.metrics_source.failure = {\x0A  code: \"unavailable\" / \"metrics-off\" / \"too-large\" / \"failed\",\x0A  ? detail: tstr .size (1..256),\x0A}\x0A\x0Alcn.metrics_source.metric_kind =\x0A  \"counter\" /\x0A  \"gauge\" /\x0A  \"histogram\" /\x0A  \"gaugehistogram\" /\x0A  \"summary\" /\x0A  \"info\" /\x0A  \"stateset\" /\x0A  \"unknown\"\x0A\x0Alcn.metrics_source.label = {\x0A  name: tstr .size (1..128),\x0A  value: tstr .size (0..256),\x0A}\x0A\x0Alcn.metrics_source.metric = {\x0A  name: tstr .size (1..128),\x0A  kind: lcn.metrics_source.metric_kind,\x0A  help: tstr .size (0..512),\x0A  value: tstr .size (1..64),\x0A  labels: [* lcn.metrics_source.label],\x0A}\x0A\x0Alcn.metrics_source.collect_metrics_request = {}\x0A\x0Alcn.metrics_source.collect_metrics_response =\x0A  { metrics: [* lcn.metrics_source.metric] } /\x0A  { failure: lcn.metrics_source.failure }\x0A\x0Alcn.metrics_source.collect_open_metrics_text_request = {}\x0A\x0Alcn.metrics_source.collect_open_metrics_text_response =\x0A  { text: tstr .size (0..1048576) } /\x0A  { failure: lcn.metrics_source.failure }\x0A"]
   supportingDocuments: array[0, string] = []
 
 perThread(
@@ -414,6 +414,105 @@ type
     of DeliveryVersionResponseKind.Map_library_version_module_version:
       arm_Map_library_version_module_version*: DeliveryVersionResponseARMapLibraryVersionModuleVersionMap
 
+  LcnNSMetricsSourceCollectMetricsRequest* = object
+
+  LcnNSMetricsSourceCollectMetricsResponseARMapFailureMap* = object
+    failure*: LcnNSMetricsSourceFailure
+
+  LcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap* = object
+    metrics*: seq[LcnNSMetricsSourceMetric]
+
+  LcnNSMetricsSourceCollectMetricsResponseKind* {.pure.} = enum
+    Map_failure
+    Map_metrics
+
+  LcnNSMetricsSourceCollectMetricsResponse* = object
+    case kind*: LcnNSMetricsSourceCollectMetricsResponseKind
+    of LcnNSMetricsSourceCollectMetricsResponseKind.Map_failure:
+      arm_Map_failure*: LcnNSMetricsSourceCollectMetricsResponseARMapFailureMap
+    of LcnNSMetricsSourceCollectMetricsResponseKind.Map_metrics:
+      arm_Map_metrics*: LcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap
+
+  LcnNSMetricsSourceCollectOpenMetricsTextRequest* = object
+
+  LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap* = object
+    failure*: LcnNSMetricsSourceFailure
+
+  LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap* = object
+    text*: string
+
+  LcnNSMetricsSourceCollectOpenMetricsTextResponseKind* {.pure.} = enum
+    Map_failure
+    Map_text
+
+  LcnNSMetricsSourceCollectOpenMetricsTextResponse* = object
+    case kind*: LcnNSMetricsSourceCollectOpenMetricsTextResponseKind
+    of LcnNSMetricsSourceCollectOpenMetricsTextResponseKind.Map_failure:
+      arm_Map_failure*: LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap
+    of LcnNSMetricsSourceCollectOpenMetricsTextResponseKind.Map_text:
+      arm_Map_text*: LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap
+
+  LcnNSMetricsSourceFailureCodeChoiceKind* {.pure.} = enum
+    Failed
+    Metrics_off
+    Too_large
+    Unavailable
+
+  LcnNSMetricsSourceFailureCodeChoice* = object
+    case kind*: LcnNSMetricsSourceFailureCodeChoiceKind
+    of LcnNSMetricsSourceFailureCodeChoiceKind.Failed:
+      discard
+    of LcnNSMetricsSourceFailureCodeChoiceKind.Metrics_off:
+      discard
+    of LcnNSMetricsSourceFailureCodeChoiceKind.Too_large:
+      discard
+    of LcnNSMetricsSourceFailureCodeChoiceKind.Unavailable:
+      discard
+
+  LcnNSMetricsSourceFailure* = object
+    code*: LcnNSMetricsSourceFailureCodeChoice
+    detail*: Opt[string]
+
+  LcnNSMetricsSourceLabel* = object
+    name*: string
+    value*: string
+
+  LcnNSMetricsSourceMetric* = object
+    help*: string
+    kind*: LcnNSMetricsSourceMetricKind
+    labels*: seq[LcnNSMetricsSourceLabel]
+    name*: string
+    value*: string
+
+  LcnNSMetricsSourceMetricKindKind* {.pure.} = enum
+    Counter
+    Gauge
+    Gaugehistogram
+    Histogram
+    Info
+    Stateset
+    Summary
+    Unknown
+
+  LcnNSMetricsSourceMetricKind* = object
+    case kind*: LcnNSMetricsSourceMetricKindKind
+    of LcnNSMetricsSourceMetricKindKind.Counter:
+      discard
+    of LcnNSMetricsSourceMetricKindKind.Gauge:
+      discard
+    of LcnNSMetricsSourceMetricKindKind.Gaugehistogram:
+      discard
+    of LcnNSMetricsSourceMetricKindKind.Histogram:
+      discard
+    of LcnNSMetricsSourceMetricKindKind.Info:
+      discard
+    of LcnNSMetricsSourceMetricKindKind.Stateset:
+      discard
+    of LcnNSMetricsSourceMetricKindKind.Summary:
+      discard
+    of LcnNSMetricsSourceMetricKindKind.Unknown:
+      discard
+
 proc toCbor*(x: DeliveryAvailableNodeInfoIdsRequest): CborValue
 proc fromChecked*(T: type DeliveryAvailableNodeInfoIdsRequest, v: CborValue): DeliveryAvailableNodeInfoIdsRequest
 proc stepEncDeliveryAvailableNodeInfoIdsRequest*(w: var EncWork, src: pointer, dst: ptr CborValue)
@@ -638,6 +737,58 @@ proc stepEncDeliveryVersionResponseARMapLibraryVersionModuleVersionMap*(w: var E
 proc stepDecDeliveryVersionResponseARMapLibraryVersionModuleVersionMap*(w: var DecWork, v: CborValue, dst: pointer)
 proc stepEncDeliveryVersionResponse*(w: var EncWork, src: pointer, dst: ptr CborValue)
 proc stepDecDeliveryVersionResponse*(w: var DecWork, v: CborValue, dst: pointer)
+proc toCbor*(x: LcnNSMetricsSourceCollectMetricsRequest): CborValue
+proc fromChecked*(T: type LcnNSMetricsSourceCollectMetricsRequest, v: CborValue): LcnNSMetricsSourceCollectMetricsRequest
+proc stepEncLcnNSMetricsSourceCollectMetricsRequest*(w: var EncWork, src: pointer, dst: ptr CborValue)
+proc stepDecLcnNSMetricsSourceCollectMetricsRequest*(w: var DecWork, v: CborValue, dst: pointer)
+proc toCbor*(x: LcnNSMetricsSourceCollectMetricsResponse): CborValue
+proc fromChecked*(T: type LcnNSMetricsSourceCollectMetricsResponse, v: CborValue): LcnNSMetricsSourceCollectMetricsResponse
+proc toCbor*(x: LcnNSMetricsSourceCollectMetricsResponseARMapFailureMap): CborValue
+proc fromChecked*(T: type LcnNSMetricsSourceCollectMetricsResponseARMapFailureMap, v: CborValue): LcnNSMetricsSourceCollectMetricsResponseARMapFailureMap
+proc stepEncLcnNSMetricsSourceCollectMetricsResponseARMapFailureMap*(w: var EncWork, src: pointer, dst: ptr CborValue)
+proc stepDecLcnNSMetricsSourceCollectMetricsResponseARMapFailureMap*(w: var DecWork, v: CborValue, dst: pointer)
+proc toCbor*(x: LcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap): CborValue
+proc fromChecked*(T: type LcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap, v: CborValue): LcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap
+proc stepEncLcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap*(w: var EncWork, src: pointer, dst: ptr CborValue)
+proc stepDecLcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap*(w: var DecWork, v: CborValue, dst: pointer)
+proc stepEncLcnNSMetricsSourceCollectMetricsResponse*(w: var EncWork, src: pointer, dst: ptr CborValue)
+proc stepDecLcnNSMetricsSourceCollectMetricsResponse*(w: var DecWork, v: CborValue, dst: pointer)
+proc toCbor*(x: LcnNSMetricsSourceCollectOpenMetricsTextRequest): CborValue
+proc fromChecked*(T: type LcnNSMetricsSourceCollectOpenMetricsTextRequest, v: CborValue): LcnNSMetricsSourceCollectOpenMetricsTextRequest
+proc stepEncLcnNSMetricsSourceCollectOpenMetricsTextRequest*(w: var EncWork, src: pointer, dst: ptr CborValue)
+proc stepDecLcnNSMetricsSourceCollectOpenMetricsTextRequest*(w: var DecWork, v: CborValue, dst: pointer)
+proc toCbor*(x: LcnNSMetricsSourceCollectOpenMetricsTextResponse): CborValue
+proc fromChecked*(T: type LcnNSMetricsSourceCollectOpenMetricsTextResponse, v: CborValue): LcnNSMetricsSourceCollectOpenMetricsTextResponse
+proc toCbor*(x: LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap): CborValue
+proc fromChecked*(T: type LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap, v: CborValue): LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap
+proc stepEncLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap*(w: var EncWork, src: pointer, dst: ptr CborValue)
+proc stepDecLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap*(w: var DecWork, v: CborValue, dst: pointer)
+proc toCbor*(x: LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap): CborValue
+proc fromChecked*(T: type LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap, v: CborValue): LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap
+proc stepEncLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap*(w: var EncWork, src: pointer, dst: ptr CborValue)
+proc stepDecLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap*(w: var DecWork, v: CborValue, dst: pointer)
+proc stepEncLcnNSMetricsSourceCollectOpenMetricsTextResponse*(w: var EncWork, src: pointer, dst: ptr CborValue)
+proc stepDecLcnNSMetricsSourceCollectOpenMetricsTextResponse*(w: var DecWork, v: CborValue, dst: pointer)
+proc toCbor*(x: LcnNSMetricsSourceFailure): CborValue
+proc fromChecked*(T: type LcnNSMetricsSourceFailure, v: CborValue): LcnNSMetricsSourceFailure
+proc toCbor*(x: LcnNSMetricsSourceFailureCodeChoice): CborValue
+proc fromChecked*(T: type LcnNSMetricsSourceFailureCodeChoice, v: CborValue): LcnNSMetricsSourceFailureCodeChoice
+proc stepEncLcnNSMetricsSourceFailureCodeChoice*(w: var EncWork, src: pointer, dst: ptr CborValue)
+proc stepDecLcnNSMetricsSourceFailureCodeChoice*(w: var DecWork, v: CborValue, dst: pointer)
+proc stepEncLcnNSMetricsSourceFailure*(w: var EncWork, src: pointer, dst: ptr CborValue)
+proc stepDecLcnNSMetricsSourceFailure*(w: var DecWork, v: CborValue, dst: pointer)
+proc toCbor*(x: LcnNSMetricsSourceLabel): CborValue
+proc fromChecked*(T: type LcnNSMetricsSourceLabel, v: CborValue): LcnNSMetricsSourceLabel
+proc stepEncLcnNSMetricsSourceLabel*(w: var EncWork, src: pointer, dst: ptr CborValue)
+proc stepDecLcnNSMetricsSourceLabel*(w: var DecWork, v: CborValue, dst: pointer)
+proc toCbor*(x: LcnNSMetricsSourceMetric): CborValue
+proc fromChecked*(T: type LcnNSMetricsSourceMetric, v: CborValue): LcnNSMetricsSourceMetric
+proc stepEncLcnNSMetricsSourceMetric*(w: var EncWork, src: pointer, dst: ptr CborValue)
+proc stepDecLcnNSMetricsSourceMetric*(w: var DecWork, v: CborValue, dst: pointer)
+proc toCbor*(x: LcnNSMetricsSourceMetricKind): CborValue
+proc fromChecked*(T: type LcnNSMetricsSourceMetricKind, v: CborValue): LcnNSMetricsSourceMetricKind
+proc stepEncLcnNSMetricsSourceMetricKind*(w: var EncWork, src: pointer, dst: ptr CborValue)
+proc stepDecLcnNSMetricsSourceMetricKind*(w: var DecWork, v: CborValue, dst: pointer)
 
 proc stepEncDeliveryAvailableNodeInfoIdsRequest*(w: var EncWork, src: pointer, dst: ptr CborValue) =
   let x {.used.} = cast[ptr DeliveryAvailableNodeInfoIdsRequest](src)
@@ -2157,6 +2308,380 @@ proc fromChecked*(T: type DeliveryVersionResponse, v: CborValue): DeliveryVersio
   runDec(stepDecDeliveryVersionResponse, v, addr r)
   r
 
+proc stepEncLcnNSMetricsSourceCollectMetricsRequest*(w: var EncWork, src: pointer, dst: ptr CborValue) =
+  let x {.used.} = cast[ptr LcnNSMetricsSourceCollectMetricsRequest](src)
+  let node = CborValue(kind: ckMap, entries: newSeq[CborEntry](0))
+  dst[] = node
+
+proc stepDecLcnNSMetricsSourceCollectMetricsRequest*(w: var DecWork, v: CborValue, dst: pointer) =
+  let r = cast[ptr LcnNSMetricsSourceCollectMetricsRequest](dst)
+  r[] = LcnNSMetricsSourceCollectMetricsRequest()
+
+proc toCbor*(x: LcnNSMetricsSourceCollectMetricsRequest): CborValue =
+  runEnc(stepEncLcnNSMetricsSourceCollectMetricsRequest, addr x)
+
+proc fromChecked*(T: type LcnNSMetricsSourceCollectMetricsRequest, v: CborValue): LcnNSMetricsSourceCollectMetricsRequest =
+  var r: LcnNSMetricsSourceCollectMetricsRequest
+  runDec(stepDecLcnNSMetricsSourceCollectMetricsRequest, v, addr r)
+  r
+
+proc stepEncLcnNSMetricsSourceCollectMetricsResponseARMapFailureMap*(w: var EncWork, src: pointer, dst: ptr CborValue) =
+  let x {.used.} = cast[ptr LcnNSMetricsSourceCollectMetricsResponseARMapFailureMap](src)
+  let node = CborValue(kind: ckMap, entries: newSeq[CborEntry](1))
+  dst[] = node
+  var k = 0
+  node.entries[k].key = cbor("failure")
+  w.later(stepEncLcnNSMetricsSourceFailure, addr x.failure, addr node.entries[k].value)
+  inc k
+
+proc stepDecLcnNSMetricsSourceCollectMetricsResponseARMapFailureMap*(w: var DecWork, v: CborValue, dst: pointer) =
+  let r = cast[ptr LcnNSMetricsSourceCollectMetricsResponseARMapFailureMap](dst)
+  r[] = LcnNSMetricsSourceCollectMetricsResponseARMapFailureMap()
+  let f32 = v.lookup("failure").get
+  w.later(stepDecLcnNSMetricsSourceFailure, f32, addr r.failure)
+
+proc toCbor*(x: LcnNSMetricsSourceCollectMetricsResponseARMapFailureMap): CborValue =
+  runEnc(stepEncLcnNSMetricsSourceCollectMetricsResponseARMapFailureMap, addr x)
+
+proc fromChecked*(T: type LcnNSMetricsSourceCollectMetricsResponseARMapFailureMap, v: CborValue): LcnNSMetricsSourceCollectMetricsResponseARMapFailureMap =
+  var r: LcnNSMetricsSourceCollectMetricsResponseARMapFailureMap
+  runDec(stepDecLcnNSMetricsSourceCollectMetricsResponseARMapFailureMap, v, addr r)
+  r
+
+proc stepEncLcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap*(w: var EncWork, src: pointer, dst: ptr CborValue) =
+  let x {.used.} = cast[ptr LcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap](src)
+  let node = CborValue(kind: ckMap, entries: newSeq[CborEntry](1))
+  dst[] = node
+  var k = 0
+  node.entries[k].key = cbor("metrics")
+  let a33 = newCborArray(x.metrics.len)
+  node.entries[k].value = a33
+  for i34 in 0 ..< x.metrics.len:
+    w.later(stepEncLcnNSMetricsSourceMetric, addr x.metrics[i34], addr a33.items[i34])
+  inc k
+
+proc stepDecLcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap*(w: var DecWork, v: CborValue, dst: pointer) =
+  let r = cast[ptr LcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap](dst)
+  r[] = LcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap()
+  let f35 = v.lookup("metrics").get
+  r.metrics.setLen(f35.items.len)
+  for i36 in 0 ..< f35.items.len:
+    w.later(stepDecLcnNSMetricsSourceMetric, f35.items[i36], addr r.metrics[i36])
+
+proc toCbor*(x: LcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap): CborValue =
+  runEnc(stepEncLcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap, addr x)
+
+proc fromChecked*(T: type LcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap, v: CborValue): LcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap =
+  var r: LcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap
+  runDec(stepDecLcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap, v, addr r)
+  r
+
+proc stepEncLcnNSMetricsSourceCollectMetricsResponse*(w: var EncWork, src: pointer, dst: ptr CborValue) =
+  let x {.used.} = cast[ptr LcnNSMetricsSourceCollectMetricsResponse](src)
+  case x.kind
+  of LcnNSMetricsSourceCollectMetricsResponseKind.Map_failure:
+    w.later(stepEncLcnNSMetricsSourceCollectMetricsResponseARMapFailureMap, addr x.arm_Map_failure, addr dst[])
+  of LcnNSMetricsSourceCollectMetricsResponseKind.Map_metrics:
+    w.later(stepEncLcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap, addr x.arm_Map_metrics, addr dst[])
+
+proc stepDecLcnNSMetricsSourceCollectMetricsResponse*(w: var DecWork, v: CborValue, dst: pointer) =
+  let r = cast[ptr LcnNSMetricsSourceCollectMetricsResponse](dst)
+  case generatedSchema().arm("lcn.metrics_source.collect_metrics_response#", v)
+  of 0:
+    r[] = LcnNSMetricsSourceCollectMetricsResponse(kind: LcnNSMetricsSourceCollectMetricsResponseKind.Map_failure)
+    w.later(stepDecLcnNSMetricsSourceCollectMetricsResponseARMapFailureMap, v, addr r.arm_Map_failure)
+  of 1:
+    r[] = LcnNSMetricsSourceCollectMetricsResponse(kind: LcnNSMetricsSourceCollectMetricsResponseKind.Map_metrics)
+    w.later(stepDecLcnNSMetricsSourceCollectMetricsResponseARMapMetricsMap, v, addr r.arm_Map_metrics)
+  else:
+    raiseAssert "a checked value selects a known arm"
+
+proc toCbor*(x: LcnNSMetricsSourceCollectMetricsResponse): CborValue =
+  runEnc(stepEncLcnNSMetricsSourceCollectMetricsResponse, addr x)
+
+proc fromChecked*(T: type LcnNSMetricsSourceCollectMetricsResponse, v: CborValue): LcnNSMetricsSourceCollectMetricsResponse =
+  var r: LcnNSMetricsSourceCollectMetricsResponse
+  runDec(stepDecLcnNSMetricsSourceCollectMetricsResponse, v, addr r)
+  r
+
+proc stepEncLcnNSMetricsSourceCollectOpenMetricsTextRequest*(w: var EncWork, src: pointer, dst: ptr CborValue) =
+  let x {.used.} = cast[ptr LcnNSMetricsSourceCollectOpenMetricsTextRequest](src)
+  let node = CborValue(kind: ckMap, entries: newSeq[CborEntry](0))
+  dst[] = node
+
+proc stepDecLcnNSMetricsSourceCollectOpenMetricsTextRequest*(w: var DecWork, v: CborValue, dst: pointer) =
+  let r = cast[ptr LcnNSMetricsSourceCollectOpenMetricsTextRequest](dst)
+  r[] = LcnNSMetricsSourceCollectOpenMetricsTextRequest()
+
+proc toCbor*(x: LcnNSMetricsSourceCollectOpenMetricsTextRequest): CborValue =
+  runEnc(stepEncLcnNSMetricsSourceCollectOpenMetricsTextRequest, addr x)
+
+proc fromChecked*(T: type LcnNSMetricsSourceCollectOpenMetricsTextRequest, v: CborValue): LcnNSMetricsSourceCollectOpenMetricsTextRequest =
+  var r: LcnNSMetricsSourceCollectOpenMetricsTextRequest
+  runDec(stepDecLcnNSMetricsSourceCollectOpenMetricsTextRequest, v, addr r)
+  r
+
+proc stepEncLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap*(w: var EncWork, src: pointer, dst: ptr CborValue) =
+  let x {.used.} = cast[ptr LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap](src)
+  let node = CborValue(kind: ckMap, entries: newSeq[CborEntry](1))
+  dst[] = node
+  var k = 0
+  node.entries[k].key = cbor("failure")
+  w.later(stepEncLcnNSMetricsSourceFailure, addr x.failure, addr node.entries[k].value)
+  inc k
+
+proc stepDecLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap*(w: var DecWork, v: CborValue, dst: pointer) =
+  let r = cast[ptr LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap](dst)
+  r[] = LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap()
+  let f37 = v.lookup("failure").get
+  w.later(stepDecLcnNSMetricsSourceFailure, f37, addr r.failure)
+
+proc toCbor*(x: LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap): CborValue =
+  runEnc(stepEncLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap, addr x)
+
+proc fromChecked*(T: type LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap, v: CborValue): LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap =
+  var r: LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap
+  runDec(stepDecLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap, v, addr r)
+  r
+
+proc stepEncLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap*(w: var EncWork, src: pointer, dst: ptr CborValue) =
+  let x {.used.} = cast[ptr LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap](src)
+  let node = CborValue(kind: ckMap, entries: newSeq[CborEntry](1))
+  dst[] = node
+  var k = 0
+  node.entries[k].key = cbor("text")
+  node.entries[k].value = cbor(x.text)
+  inc k
+
+proc stepDecLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap*(w: var DecWork, v: CborValue, dst: pointer) =
+  let r = cast[ptr LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap](dst)
+  r[] = LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap()
+  r.text = v.lookup("text").get.text
+
+proc toCbor*(x: LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap): CborValue =
+  runEnc(stepEncLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap, addr x)
+
+proc fromChecked*(T: type LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap, v: CborValue): LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap =
+  var r: LcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap
+  runDec(stepDecLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap, v, addr r)
+  r
+
+proc stepEncLcnNSMetricsSourceCollectOpenMetricsTextResponse*(w: var EncWork, src: pointer, dst: ptr CborValue) =
+  let x {.used.} = cast[ptr LcnNSMetricsSourceCollectOpenMetricsTextResponse](src)
+  case x.kind
+  of LcnNSMetricsSourceCollectOpenMetricsTextResponseKind.Map_failure:
+    w.later(stepEncLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap, addr x.arm_Map_failure, addr dst[])
+  of LcnNSMetricsSourceCollectOpenMetricsTextResponseKind.Map_text:
+    w.later(stepEncLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap, addr x.arm_Map_text, addr dst[])
+
+proc stepDecLcnNSMetricsSourceCollectOpenMetricsTextResponse*(w: var DecWork, v: CborValue, dst: pointer) =
+  let r = cast[ptr LcnNSMetricsSourceCollectOpenMetricsTextResponse](dst)
+  case generatedSchema().arm("lcn.metrics_source.collect_open_metrics_text_response#", v)
+  of 0:
+    r[] = LcnNSMetricsSourceCollectOpenMetricsTextResponse(kind: LcnNSMetricsSourceCollectOpenMetricsTextResponseKind.Map_text)
+    w.later(stepDecLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapTextMap, v, addr r.arm_Map_text)
+  of 1:
+    r[] = LcnNSMetricsSourceCollectOpenMetricsTextResponse(kind: LcnNSMetricsSourceCollectOpenMetricsTextResponseKind.Map_failure)
+    w.later(stepDecLcnNSMetricsSourceCollectOpenMetricsTextResponseARMapFailureMap, v, addr r.arm_Map_failure)
+  else:
+    raiseAssert "a checked value selects a known arm"
+
+proc toCbor*(x: LcnNSMetricsSourceCollectOpenMetricsTextResponse): CborValue =
+  runEnc(stepEncLcnNSMetricsSourceCollectOpenMetricsTextResponse, addr x)
+
+proc fromChecked*(T: type LcnNSMetricsSourceCollectOpenMetricsTextResponse, v: CborValue): LcnNSMetricsSourceCollectOpenMetricsTextResponse =
+  var r: LcnNSMetricsSourceCollectOpenMetricsTextResponse
+  runDec(stepDecLcnNSMetricsSourceCollectOpenMetricsTextResponse, v, addr r)
+  r
+
+proc stepEncLcnNSMetricsSourceFailureCodeChoice*(w: var EncWork, src: pointer, dst: ptr CborValue) =
+  let x {.used.} = cast[ptr LcnNSMetricsSourceFailureCodeChoice](src)
+  case x.kind
+  of LcnNSMetricsSourceFailureCodeChoiceKind.Failed:
+    dst[] = cbor("failed")
+  of LcnNSMetricsSourceFailureCodeChoiceKind.Metrics_off:
+    dst[] = cbor("metrics-off")
+  of LcnNSMetricsSourceFailureCodeChoiceKind.Too_large:
+    dst[] = cbor("too-large")
+  of LcnNSMetricsSourceFailureCodeChoiceKind.Unavailable:
+    dst[] = cbor("unavailable")
+
+proc stepDecLcnNSMetricsSourceFailureCodeChoice*(w: var DecWork, v: CborValue, dst: pointer) =
+  let r = cast[ptr LcnNSMetricsSourceFailureCodeChoice](dst)
+  case generatedSchema().arm("lcn.metrics_source.failure#code", v)
+  of 0:
+    r[] = LcnNSMetricsSourceFailureCodeChoice(kind: LcnNSMetricsSourceFailureCodeChoiceKind.Failed)
+  of 1:
+    r[] = LcnNSMetricsSourceFailureCodeChoice(kind: LcnNSMetricsSourceFailureCodeChoiceKind.Too_large)
+  of 2:
+    r[] = LcnNSMetricsSourceFailureCodeChoice(kind: LcnNSMetricsSourceFailureCodeChoiceKind.Metrics_off)
+  of 3:
+    r[] = LcnNSMetricsSourceFailureCodeChoice(kind: LcnNSMetricsSourceFailureCodeChoiceKind.Unavailable)
+  else:
+    raiseAssert "a checked value selects a known arm"
+
+proc toCbor*(x: LcnNSMetricsSourceFailureCodeChoice): CborValue =
+  runEnc(stepEncLcnNSMetricsSourceFailureCodeChoice, addr x)
+
+proc fromChecked*(T: type LcnNSMetricsSourceFailureCodeChoice, v: CborValue): LcnNSMetricsSourceFailureCodeChoice =
+  var r: LcnNSMetricsSourceFailureCodeChoice
+  runDec(stepDecLcnNSMetricsSourceFailureCodeChoice, v, addr r)
+  r
+
+proc stepEncLcnNSMetricsSourceFailure*(w: var EncWork, src: pointer, dst: ptr CborValue) =
+  let x {.used.} = cast[ptr LcnNSMetricsSourceFailure](src)
+  var n = 1
+  if x.detail.isSome:
+    inc n
+  let node = CborValue(kind: ckMap, entries: newSeq[CborEntry](n))
+  dst[] = node
+  var k = 0
+  node.entries[k].key = cbor("code")
+  w.later(stepEncLcnNSMetricsSourceFailureCodeChoice, addr x.code, addr node.entries[k].value)
+  inc k
+  if x.detail.isSome:
+    node.entries[k].key = cbor("detail")
+    node.entries[k].value = cbor(x.detail.get)
+    inc k
+
+proc stepDecLcnNSMetricsSourceFailure*(w: var DecWork, v: CborValue, dst: pointer) =
+  let r = cast[ptr LcnNSMetricsSourceFailure](dst)
+  r[] = LcnNSMetricsSourceFailure()
+  let f38 = v.lookup("code").get
+  w.later(stepDecLcnNSMetricsSourceFailureCodeChoice, f38, addr r.code)
+  let f39 = v.lookup("detail")
+  if f39.isSome:
+    r.detail = Opt.some(f39.get.text)
+
+proc toCbor*(x: LcnNSMetricsSourceFailure): CborValue =
+  runEnc(stepEncLcnNSMetricsSourceFailure, addr x)
+
+proc fromChecked*(T: type LcnNSMetricsSourceFailure, v: CborValue): LcnNSMetricsSourceFailure =
+  var r: LcnNSMetricsSourceFailure
+  runDec(stepDecLcnNSMetricsSourceFailure, v, addr r)
+  r
+
+proc stepEncLcnNSMetricsSourceLabel*(w: var EncWork, src: pointer, dst: ptr CborValue) =
+  let x {.used.} = cast[ptr LcnNSMetricsSourceLabel](src)
+  let node = CborValue(kind: ckMap, entries: newSeq[CborEntry](2))
+  dst[] = node
+  var k = 0
+  node.entries[k].key = cbor("name")
+  node.entries[k].value = cbor(x.name)
+  inc k
+  node.entries[k].key = cbor("value")
+  node.entries[k].value = cbor(x.value)
+  inc k
+
+proc stepDecLcnNSMetricsSourceLabel*(w: var DecWork, v: CborValue, dst: pointer) =
+  let r = cast[ptr LcnNSMetricsSourceLabel](dst)
+  r[] = LcnNSMetricsSourceLabel()
+  r.name = v.lookup("name").get.text
+  r.value = v.lookup("value").get.text
+
+proc toCbor*(x: LcnNSMetricsSourceLabel): CborValue =
+  runEnc(stepEncLcnNSMetricsSourceLabel, addr x)
+
+proc fromChecked*(T: type LcnNSMetricsSourceLabel, v: CborValue): LcnNSMetricsSourceLabel =
+  var r: LcnNSMetricsSourceLabel
+  runDec(stepDecLcnNSMetricsSourceLabel, v, addr r)
+  r
+
+proc stepEncLcnNSMetricsSourceMetric*(w: var EncWork, src: pointer, dst: ptr CborValue) =
+  let x {.used.} = cast[ptr LcnNSMetricsSourceMetric](src)
+  let node = CborValue(kind: ckMap, entries: newSeq[CborEntry](5))
+  dst[] = node
+  var k = 0
+  node.entries[k].key = cbor("help")
+  node.entries[k].value = cbor(x.help)
+  inc k
+  node.entries[k].key = cbor("kind")
+  w.later(stepEncLcnNSMetricsSourceMetricKind, addr x.kind, addr node.entries[k].value)
+  inc k
+  node.entries[k].key = cbor("labels")
+  let a41 = newCborArray(x.labels.len)
+  node.entries[k].value = a41
+  for i42 in 0 ..< x.labels.len:
+    w.later(stepEncLcnNSMetricsSourceLabel, addr x.labels[i42], addr a41.items[i42])
+  inc k
+  node.entries[k].key = cbor("name")
+  node.entries[k].value = cbor(x.name)
+  inc k
+  node.entries[k].key = cbor("value")
+  node.entries[k].value = cbor(x.value)
+  inc k
+
+proc stepDecLcnNSMetricsSourceMetric*(w: var DecWork, v: CborValue, dst: pointer) =
+  let r = cast[ptr LcnNSMetricsSourceMetric](dst)
+  r[] = LcnNSMetricsSourceMetric()
+  r.help = v.lookup("help").get.text
+  let f40 = v.lookup("kind").get
+  w.later(stepDecLcnNSMetricsSourceMetricKind, f40, addr r.kind)
+  let f43 = v.lookup("labels").get
+  r.labels.setLen(f43.items.len)
+  for i44 in 0 ..< f43.items.len:
+    w.later(stepDecLcnNSMetricsSourceLabel, f43.items[i44], addr r.labels[i44])
+  r.name = v.lookup("name").get.text
+  r.value = v.lookup("value").get.text
+
+proc toCbor*(x: LcnNSMetricsSourceMetric): CborValue =
+  runEnc(stepEncLcnNSMetricsSourceMetric, addr x)
+
+proc fromChecked*(T: type LcnNSMetricsSourceMetric, v: CborValue): LcnNSMetricsSourceMetric =
+  var r: LcnNSMetricsSourceMetric
+  runDec(stepDecLcnNSMetricsSourceMetric, v, addr r)
+  r
+
+proc stepEncLcnNSMetricsSourceMetricKind*(w: var EncWork, src: pointer, dst: ptr CborValue) =
+  let x {.used.} = cast[ptr LcnNSMetricsSourceMetricKind](src)
+  case x.kind
+  of LcnNSMetricsSourceMetricKindKind.Counter:
+    dst[] = cbor("counter")
+  of LcnNSMetricsSourceMetricKindKind.Gauge:
+    dst[] = cbor("gauge")
+  of LcnNSMetricsSourceMetricKindKind.Gaugehistogram:
+    dst[] = cbor("gaugehistogram")
+  of LcnNSMetricsSourceMetricKindKind.Histogram:
+    dst[] = cbor("histogram")
+  of LcnNSMetricsSourceMetricKindKind.Info:
+    dst[] = cbor("info")
+  of LcnNSMetricsSourceMetricKindKind.Stateset:
+    dst[] = cbor("stateset")
+  of LcnNSMetricsSourceMetricKindKind.Summary:
+    dst[] = cbor("summary")
+  of LcnNSMetricsSourceMetricKindKind.Unknown:
+    dst[] = cbor("unknown")
+
+proc stepDecLcnNSMetricsSourceMetricKind*(w: var DecWork, v: CborValue, dst: pointer) =
+  let r = cast[ptr LcnNSMetricsSourceMetricKind](dst)
+  case generatedSchema().arm("lcn.metrics_source.metric_kind#", v)
+  of 0:
+    r[] = LcnNSMetricsSourceMetricKind(kind: LcnNSMetricsSourceMetricKindKind.Info)
+  of 1:
+    r[] = LcnNSMetricsSourceMetricKind(kind: LcnNSMetricsSourceMetricKindKind.Gauge)
+  of 2:
+    r[] = LcnNSMetricsSourceMetricKind(kind: LcnNSMetricsSourceMetricKindKind.Counter)
+  of 3:
+    r[] = LcnNSMetricsSourceMetricKind(kind: LcnNSMetricsSourceMetricKindKind.Summary)
+  of 4:
+    r[] = LcnNSMetricsSourceMetricKind(kind: LcnNSMetricsSourceMetricKindKind.Unknown)
+  of 5:
+    r[] = LcnNSMetricsSourceMetricKind(kind: LcnNSMetricsSourceMetricKindKind.Stateset)
+  of 6:
+    r[] = LcnNSMetricsSourceMetricKind(kind: LcnNSMetricsSourceMetricKindKind.Histogram)
+  of 7:
+    r[] = LcnNSMetricsSourceMetricKind(kind: LcnNSMetricsSourceMetricKindKind.Gaugehistogram)
+  else:
+    raiseAssert "a checked value selects a known arm"
+
+proc toCbor*(x: LcnNSMetricsSourceMetricKind): CborValue =
+  runEnc(stepEncLcnNSMetricsSourceMetricKind, addr x)
+
+proc fromChecked*(T: type LcnNSMetricsSourceMetricKind, v: CborValue): LcnNSMetricsSourceMetricKind =
+  var r: LcnNSMetricsSourceMetricKind
+  runDec(stepDecLcnNSMetricsSourceMetricKind, v, addr r)
+  r
+
 proc fromCbor*(T: type DeliveryAvailableNodeInfoIdsRequest, v: CborValue): Result[DeliveryAvailableNodeInfoIdsRequest, string] =
   ## A value checked against `delivery.available_node_info_ids_request`.
   ?generatedSchema().check("delivery.available_node_info_ids_request", v)
@@ -2631,4 +3156,116 @@ proc encode*(x: DeliveryVersionResponse): Result[seq[byte], string] =
 proc decode*(T: type DeliveryVersionResponse, data: openArray[byte]): Result[DeliveryVersionResponse, string] =
   ## One deterministic-CBOR `delivery.version_response` value.
   let v = ?generatedSchema().decodeChecked("delivery.version_response", data)
+  ok(fromChecked(T, v))
+
+proc fromCbor*(T: type LcnNSMetricsSourceCollectMetricsRequest, v: CborValue): Result[LcnNSMetricsSourceCollectMetricsRequest, string] =
+  ## A value checked against `lcn.metrics_source.collect_metrics_request`.
+  ?generatedSchema().check("lcn.metrics_source.collect_metrics_request", v)
+  ok(fromChecked(T, v))
+
+proc encode*(x: LcnNSMetricsSourceCollectMetricsRequest): Result[seq[byte], string] =
+  ## Logos deterministic CBOR, checked against `lcn.metrics_source.collect_metrics_request`.
+  generatedSchema().encodeChecked("lcn.metrics_source.collect_metrics_request", toCbor(x))
+
+proc decode*(T: type LcnNSMetricsSourceCollectMetricsRequest, data: openArray[byte]): Result[LcnNSMetricsSourceCollectMetricsRequest, string] =
+  ## One deterministic-CBOR `lcn.metrics_source.collect_metrics_request` value.
+  let v = ?generatedSchema().decodeChecked("lcn.metrics_source.collect_metrics_request", data)
+  ok(fromChecked(T, v))
+
+proc fromCbor*(T: type LcnNSMetricsSourceCollectMetricsResponse, v: CborValue): Result[LcnNSMetricsSourceCollectMetricsResponse, string] =
+  ## A value checked against `lcn.metrics_source.collect_metrics_response`.
+  ?generatedSchema().check("lcn.metrics_source.collect_metrics_response", v)
+  ok(fromChecked(T, v))
+
+proc encode*(x: LcnNSMetricsSourceCollectMetricsResponse): Result[seq[byte], string] =
+  ## Logos deterministic CBOR, checked against `lcn.metrics_source.collect_metrics_response`.
+  generatedSchema().encodeChecked("lcn.metrics_source.collect_metrics_response", toCbor(x))
+
+proc decode*(T: type LcnNSMetricsSourceCollectMetricsResponse, data: openArray[byte]): Result[LcnNSMetricsSourceCollectMetricsResponse, string] =
+  ## One deterministic-CBOR `lcn.metrics_source.collect_metrics_response` value.
+  let v = ?generatedSchema().decodeChecked("lcn.metrics_source.collect_metrics_response", data)
+  ok(fromChecked(T, v))
+
+proc fromCbor*(T: type LcnNSMetricsSourceCollectOpenMetricsTextRequest, v: CborValue): Result[LcnNSMetricsSourceCollectOpenMetricsTextRequest, string] =
+  ## A value checked against `lcn.metrics_source.collect_open_metrics_text_request`.
+  ?generatedSchema().check("lcn.metrics_source.collect_open_metrics_text_request", v)
+  ok(fromChecked(T, v))
+
+proc encode*(x: LcnNSMetricsSourceCollectOpenMetricsTextRequest): Result[seq[byte], string] =
+  ## Logos deterministic CBOR, checked against `lcn.metrics_source.collect_open_metrics_text_request`.
+  generatedSchema().encodeChecked("lcn.metrics_source.collect_open_metrics_text_request", toCbor(x))
+
+proc decode*(T: type LcnNSMetricsSourceCollectOpenMetricsTextRequest, data: openArray[byte]): Result[LcnNSMetricsSourceCollectOpenMetricsTextRequest, string] =
+  ## One deterministic-CBOR `lcn.metrics_source.collect_open_metrics_text_request` value.
+  let v = ?generatedSchema().decodeChecked("lcn.metrics_source.collect_open_metrics_text_request", data)
+  ok(fromChecked(T, v))
+
+proc fromCbor*(T: type LcnNSMetricsSourceCollectOpenMetricsTextResponse, v: CborValue): Result[LcnNSMetricsSourceCollectOpenMetricsTextResponse, string] =
+  ## A value checked against `lcn.metrics_source.collect_open_metrics_text_response`.
+  ?generatedSchema().check("lcn.metrics_source.collect_open_metrics_text_response", v)
+  ok(fromChecked(T, v))
+
+proc encode*(x: LcnNSMetricsSourceCollectOpenMetricsTextResponse): Result[seq[byte], string] =
+  ## Logos deterministic CBOR, checked against `lcn.metrics_source.collect_open_metrics_text_response`.
+  generatedSchema().encodeChecked("lcn.metrics_source.collect_open_metrics_text_response", toCbor(x))
+
+proc decode*(T: type LcnNSMetricsSourceCollectOpenMetricsTextResponse, data: openArray[byte]): Result[LcnNSMetricsSourceCollectOpenMetricsTextResponse, string] =
+  ## One deterministic-CBOR `lcn.metrics_source.collect_open_metrics_text_response` value.
+  let v = ?generatedSchema().decodeChecked("lcn.metrics_source.collect_open_metrics_text_response", data)
+  ok(fromChecked(T, v))
+
+proc fromCbor*(T: type LcnNSMetricsSourceFailure, v: CborValue): Result[LcnNSMetricsSourceFailure, string] =
+  ## A value checked against `lcn.metrics_source.failure`.
+  ?generatedSchema().check("lcn.metrics_source.failure", v)
+  ok(fromChecked(T, v))
+
+proc encode*(x: LcnNSMetricsSourceFailure): Result[seq[byte], string] =
+  ## Logos deterministic CBOR, checked against `lcn.metrics_source.failure`.
+  generatedSchema().encodeChecked("lcn.metrics_source.failure", toCbor(x))
+
+proc decode*(T: type LcnNSMetricsSourceFailure, data: openArray[byte]): Result[LcnNSMetricsSourceFailure, string] =
+  ## One deterministic-CBOR `lcn.metrics_source.failure` value.
+  let v = ?generatedSchema().decodeChecked("lcn.metrics_source.failure", data)
+  ok(fromChecked(T, v))
+
+proc fromCbor*(T: type LcnNSMetricsSourceLabel, v: CborValue): Result[LcnNSMetricsSourceLabel, string] =
+  ## A value checked against `lcn.metrics_source.label`.
+  ?generatedSchema().check("lcn.metrics_source.label", v)
+  ok(fromChecked(T, v))
+
+proc encode*(x: LcnNSMetricsSourceLabel): Result[seq[byte], string] =
+  ## Logos deterministic CBOR, checked against `lcn.metrics_source.label`.
+  generatedSchema().encodeChecked("lcn.metrics_source.label", toCbor(x))
+
+proc decode*(T: type LcnNSMetricsSourceLabel, data: openArray[byte]): Result[LcnNSMetricsSourceLabel, string] =
+  ## One deterministic-CBOR `lcn.metrics_source.label` value.
+  let v = ?generatedSchema().decodeChecked("lcn.metrics_source.label", data)
+  ok(fromChecked(T, v))
+
+proc fromCbor*(T: type LcnNSMetricsSourceMetric, v: CborValue): Result[LcnNSMetricsSourceMetric, string] =
+  ## A value checked against `lcn.metrics_source.metric`.
+  ?generatedSchema().check("lcn.metrics_source.metric", v)
+  ok(fromChecked(T, v))
+
+proc encode*(x: LcnNSMetricsSourceMetric): Result[seq[byte], string] =
+  ## Logos deterministic CBOR, checked against `lcn.metrics_source.metric`.
+  generatedSchema().encodeChecked("lcn.metrics_source.metric", toCbor(x))
+
+proc decode*(T: type LcnNSMetricsSourceMetric, data: openArray[byte]): Result[LcnNSMetricsSourceMetric, string] =
+  ## One deterministic-CBOR `lcn.metrics_source.metric` value.
+  let v = ?generatedSchema().decodeChecked("lcn.metrics_source.metric", data)
+  ok(fromChecked(T, v))
+
+proc fromCbor*(T: type LcnNSMetricsSourceMetricKind, v: CborValue): Result[LcnNSMetricsSourceMetricKind, string] =
+  ## A value checked against `lcn.metrics_source.metric_kind`.
+  ?generatedSchema().check("lcn.metrics_source.metric_kind", v)
+  ok(fromChecked(T, v))
+
+proc encode*(x: LcnNSMetricsSourceMetricKind): Result[seq[byte], string] =
+  ## Logos deterministic CBOR, checked against `lcn.metrics_source.metric_kind`.
+  generatedSchema().encodeChecked("lcn.metrics_source.metric_kind", toCbor(x))
+
+proc decode*(T: type LcnNSMetricsSourceMetricKind, data: openArray[byte]): Result[LcnNSMetricsSourceMetricKind, string] =
+  ## One deterministic-CBOR `lcn.metrics_source.metric_kind` value.
+  let v = ?generatedSchema().decodeChecked("lcn.metrics_source.metric_kind", data)
   ok(fromChecked(T, v))

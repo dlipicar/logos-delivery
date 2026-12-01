@@ -132,21 +132,24 @@ proc resolveDeliveryConfig*(
         let ip = ?parseIpChecked(cfg.nat.get().arm_delivery_Config_extip.extip, "nat.extip")
         "extip:" & $ip
 
-  let mode =
-    if cfg.mode.isNone():
-      LogosDeliveryMode.Core
-    else:
-      case cfg.mode.get().kind
-      of DeliveryConfigurationModeChoiceKind.Core: LogosDeliveryMode.Core
-      of DeliveryConfigurationModeChoiceKind.Edge: LogosDeliveryMode.Edge
-
   let entryLayer =
     if cfg.entry_layer.isNone():
       EntryLayer.messaging
     else:
       case cfg.entry_layer.get().kind
+      of DeliveryConfigurationEntryLayerChoiceKind.Kernel: EntryLayer.kernel
       of DeliveryConfigurationEntryLayerChoiceKind.Messaging: EntryLayer.messaging
       of DeliveryConfigurationEntryLayerChoiceKind.Channels: EntryLayer.channels
+
+  let modeOpt =
+    if entryLayer == EntryLayer.kernel:
+      Opt.none(LogosDeliveryMode)
+    elif cfg.mode.isNone():
+      Opt.some(LogosDeliveryMode.Core)
+    else:
+      case cfg.mode.get().kind
+      of DeliveryConfigurationModeChoiceKind.Core: Opt.some(LogosDeliveryMode.Core)
+      of DeliveryConfigurationModeChoiceKind.Edge: Opt.some(LogosDeliveryMode.Edge)
 
   let preset = cfg.preset.get("").strip()
   let effectiveCluster =
@@ -326,16 +329,18 @@ proc resolveDeliveryConfig*(
   kernel.logOutput = ""
   applyChroniclesLevel(logLvl)
 
-  # Messaging node options.
+  # Messaging node options (left unset for kernel-only entry layer, mirroring
+  # upstream `logos_delivery.nim:133-140`).
   var msgConf = MessagingNodeConf()
-  if cfg.reliability.isSome():
-    msgConf.reliabilityEnabled = cfg.reliability
-  elif preset.len == 0:
-    msgConf.reliabilityEnabled = Opt.some(false)
+  if entryLayer != EntryLayer.kernel:
+    if cfg.reliability.isSome():
+      msgConf.reliabilityEnabled = cfg.reliability
+    elif preset.len == 0:
+      msgConf.reliabilityEnabled = Opt.some(false)
 
   let nodeConf = LogosDeliveryNodeConf(
     entryLayer: entryLayer,
-    mode: Opt.some(mode),
+    mode: modeOpt,
     kernel: kernel,
     messaging: msgConf,
   )

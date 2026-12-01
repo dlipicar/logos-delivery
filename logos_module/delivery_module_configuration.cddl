@@ -27,8 +27,9 @@ delivery.configuration = {
   ; Node mode: "core" (relay/filter/lightpush service node) or "edge" (client-only).
   ; Default "core".
   ? mode: "core" / "edge",
-  ; API stack entry layer: "messaging" or "channels". Default "messaging".
-  ? entry_layer: "messaging" / "channels",
+  ; API stack entry layer: "kernel" (relay/kernel-only, no messaging client),
+  ; "messaging", or "channels". Default "messaging".
+  ? entry_layer: "kernel" / "messaging" / "channels",
   ; IPv4 or IPv6 listen address. Default "127.0.0.1".
   ? listen_ip: tstr .size (1..64),
   ; TCP listen port (0 = ephemeral). QUIC binds the same port when `quic` is true.

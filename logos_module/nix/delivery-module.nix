@@ -120,6 +120,7 @@ let
       (
         cd logos_module
         ${lcnGen} kit --confined --async-api \
+          --interface:${logosSdkCommon}/logos_sdk_common/contracts/lcn_metrics_source.cddl \
           --configuration:delivery_module_configuration.cddl \
           --configuration-root:delivery.configuration \
           --out:$TMPDIR/generated \
@@ -228,6 +229,7 @@ let
         export HOME=$TMPDIR
         export DELIVERY_LIBRARY=${package}/lib/liblogos_delivery_module.${ext}
         export DELIVERY_CONTRACT=${package}/delivery_module.cddl
+        export DELIVERY_METRICS_SOURCE_CONTRACT=${logosSdkCommon}/logos_sdk_common/contracts/lcn_metrics_source.cddl
         nim c -r --hints:off ${flags} --nimcache:$TMPDIR/nimcache \
           --outdir:$TMPDIR/out logos_module/tests/${file}
         runHook postBuild

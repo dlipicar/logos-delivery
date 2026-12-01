@@ -22,6 +22,7 @@ export
 const
   LibraryVar* = "DELIVERY_LIBRARY"
   ContractVar* = "DELIVERY_CONTRACT"
+  MetricsSourceContractVar* = "DELIVERY_METRICS_SOURCE_CONTRACT"
   StateVar* = "DELIVERY_TEST_STATE"
   Module* = "delivery_module"
   KeyFileName* = "node.key"
@@ -105,18 +106,21 @@ proc loopbackConfig*(
     preset = "",
     dnsServers: seq[string] = @["127.0.0.1"],
     quic = false,
+    entryLayer = DeliveryConfigurationEntryLayerChoiceKind.Messaging,
 ): DeliveryConfiguration =
   DeliveryConfiguration(
     preset: if preset.len > 0: Opt.some(preset) else: Opt.none(string),
     cluster_id: if preset.len > 0: Opt.none(uint16) else: Opt.some(clusterId),
     num_shards: if preset.len > 0: Opt.none(uint16) else: Opt.some(numShards),
-    mode: Opt.some(
-      DeliveryConfigurationModeChoice(kind: DeliveryConfigurationModeChoiceKind.Core)
-    ),
+    mode:
+      if entryLayer == DeliveryConfigurationEntryLayerChoiceKind.Kernel:
+        Opt.none(DeliveryConfigurationModeChoice)
+      else:
+        Opt.some(
+          DeliveryConfigurationModeChoice(kind: DeliveryConfigurationModeChoiceKind.Core)
+        ),
     entry_layer: Opt.some(
-      DeliveryConfigurationEntryLayerChoice(
-        kind: DeliveryConfigurationEntryLayerChoiceKind.Messaging
-      )
+      DeliveryConfigurationEntryLayerChoice(kind: entryLayer)
     ),
     listen_ip: Opt.some("127.0.0.1"),
     tcp_port: Opt.some(0'u16),
@@ -155,7 +159,11 @@ proc refusedAt*(dir: string, config: seq[byte]): AbiFailure =
   s.error
 
 proc binding*(): ModuleBinding =
-  acceptBinding(Module, Opt.some(readFile(getEnv(ContractVar))), [], []).get
+  let metricsPath = getEnv(MetricsSourceContractVar)
+  need(metricsPath.len > 0, MetricsSourceContractVar & " is not set")
+  acceptBinding(
+    Module, Opt.some(readFile(getEnv(ContractVar))), [readFile(metricsPath)], []
+  ).get
 
 proc conforms*(meth: string, o: bypath.Outcome) =
   need(o.code == ecOk, meth & ": " & $o.code & " " & o.message)
@@ -256,6 +264,24 @@ proc sendMessage*(
 proc connStatus*(m: var Instance): DeliveryConnectionStatusResponse =
   callOk[DeliveryConnectionStatusResponse](
     m, "connection_status", request(DeliveryConnectionStatusRequest())
+  )
+
+proc collectOpenMetricsText*(
+    m: var Instance
+): LcnNSMetricsSourceCollectOpenMetricsTextResponse =
+  callOk[LcnNSMetricsSourceCollectOpenMetricsTextResponse](
+    m,
+    "collect_open_metrics_text",
+    request(LcnNSMetricsSourceCollectOpenMetricsTextRequest()),
+  )
+
+proc collectMetrics*(
+    m: var Instance
+): LcnNSMetricsSourceCollectMetricsResponse =
+  callOk[LcnNSMetricsSourceCollectMetricsResponse](
+    m,
+    "collect_metrics",
+    request(LcnNSMetricsSourceCollectMetricsRequest()),
   )
 
 proc hostSide*(): string =

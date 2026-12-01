@@ -1,5 +1,8 @@
 ; -- metadata --
 _module = "delivery_module"
+_implements = [
+  h'3ada1c27f23d15cce47a06364185cf528b5131f94025a5ba4e66434b4b381cd3',
+]
 
 ; delivery_module v1: logos-delivery (Waku + Messaging layers) as a confined Logos Core
 ; module (plan §3.3, §3.7; DECISIONS G531-G537, G97, G99, G100; owner Q4 (a), Q5 (a)).

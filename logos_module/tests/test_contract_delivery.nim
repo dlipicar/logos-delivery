@@ -68,6 +68,23 @@ when defined(posix):
     let cs = m.connStatus()
     need(cs.kind == DeliveryConnectionStatusResponseKind.Map_status)
 
+    # lcn.metrics_source: collect_open_metrics_text returns non-empty OpenMetrics text.
+    let om = m.collectOpenMetricsText()
+    need(
+      om.kind == LcnNSMetricsSourceCollectOpenMetricsTextResponseKind.Map_text,
+      "collect_open_metrics_text returned failure",
+    )
+    need(
+      "# TYPE" in om.arm_Map_text.text,
+      "collect_open_metrics_text missing '# TYPE' header",
+    )
+    let cm = m.collectMetrics()
+    need(cm.kind == LcnNSMetricsSourceCollectMetricsResponseKind.Map_failure)
+    need(
+      cm.arm_Map_failure.failure.code.kind ==
+        LcnNSMetricsSourceFailureCodeChoiceKind.Unavailable
+    )
+
     # Stop -> verify not-started on send, subscribe, unsubscribe, connection_status (G97 (b)).
     let stp = m.stopDelivery()
     need(stp.state.kind == DeliveryNodeStatusKind.Stopped)
@@ -280,6 +297,52 @@ when defined(posix):
     checkEventsConform()
     m.stop()
 
+  childCase "kernel_entry_layer":
+    ## Testnet v0.4 kernel-only relay mode: starts cleanly with no messaging layer,
+    ## node_info and metrics_source work, messaging RPCs return typed `unavailable`.
+    var m = started(
+      lib(),
+      stateDirFor("kernel-layer"),
+      configuration(
+        loopbackConfig(entryLayer = DeliveryConfigurationEntryLayerChoiceKind.Kernel)
+      ),
+    )
+    need(m.waitRunning(), "kernel-mode node did not reach running state")
+    let peerId = m.nodeInfo(DeliveryNodeInfoIdKind.Peer_id)
+    need(peerId.startsWith("16Uiu2"), "unexpected peer id in kernel mode: " & peerId)
+    need(m.nodeInfo(DeliveryNodeInfoIdKind.Is_running) == "true")
+    let cs = m.connStatus()
+    need(cs.kind == DeliveryConnectionStatusResponseKind.Map_status)
+
+    let sendRes = m.sendMessage(TestTopic, @[1'u8, 2'u8])
+    need(sendRes.kind == DeliverySendResponseKind.Map_failure)
+    need(
+      sendRes.arm_Map_failure.failure.code.kind == DeliveryFailureCodeKind.Unavailable,
+      $sendRes.arm_Map_failure.failure.code.kind,
+    )
+    let subRes = m.subscribeTopic(TestTopic)
+    need(subRes.kind == DeliverySubscribeResponseKind.Map_failure)
+    need(
+      subRes.arm_Map_failure.failure.code.kind == DeliveryFailureCodeKind.Unavailable,
+      $subRes.arm_Map_failure.failure.code.kind,
+    )
+    let unsubRes = m.unsubscribeTopic(TestTopic)
+    need(unsubRes.kind == DeliveryUnsubscribeResponseKind.Map_failure)
+    need(
+      unsubRes.arm_Map_failure.failure.code.kind == DeliveryFailureCodeKind.Unavailable,
+      $unsubRes.arm_Map_failure.failure.code.kind,
+    )
+
+    let om = m.collectOpenMetricsText()
+    need(om.kind == LcnNSMetricsSourceCollectOpenMetricsTextResponseKind.Map_text)
+    need("# TYPE" in om.arm_Map_text.text)
+
+    let stp = m.stopDelivery()
+    need(stp.state.kind == DeliveryNodeStatusKind.Stopped)
+    need(stp.was_running)
+    checkEventsConform()
+    m.stop()
+
   # --- Parent suite -----------------------------------------------------------
 
   proc run(name: string, env: openArray[(string, string)] = @[]): ChildEnd =
@@ -303,6 +366,9 @@ when defined(posix):
 
       test "lifecycle, version, node_info, not-started, and restart":
         discard run("lifecycle_and_inspection")
+
+      test "kernel entry_layer starts cleanly, guards messaging RPCs, serves metrics_source":
+        discard run("kernel_entry_layer")
 
       test "node.key created 0600, reused across restart, loose perms refused":
         let keyDir = work / "key-persist"
