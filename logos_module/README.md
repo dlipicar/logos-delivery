@@ -59,6 +59,22 @@ Logos Delivery (`Waku` + `Messaging` layers) packaged as a confined Logos Core m
   build runs `tools/constscan.nim` (with positive control) and Q2 (c)'s symbol, source,
   and count checks.
 
+## Kernel mode: `entry_layer: "kernel"`
+
+The node runs delivery's kernel layer alone (relay and the other protocols the configuration turns on),
+with no messaging client, for a dedicated relay node. `entry_layer` is `"messaging"` when absent.
+
+- **`send`, `subscribe` and `unsubscribe` answer `unavailable`,** "messaging layer not mounted". The
+  lifecycle and inspection methods and the metrics answer as in the other modes, and `rln`, `mix_rln` and
+  discovery are configured the same way.
+- **`mode`, `reliability` and `rate_limit` are refused at `_init`** (`LOGOS_ERR_INVALID_PARAMS`, naming
+  the field): they configure the messaging layer. logos-delivery refuses its own `mode` and messaging
+  options there too (`resolveCliConf`). The schema accepts the combination and the module refuses the
+  value, as it does an empty `dns_name_servers`, so frozen v1 stays as it is.
+- **The protocols come from the kernel's own defaults,** not from `mode`. Set `relay`, `filter` and
+  `lightpush` where they matter.
+- **`send_queue_capacity` has no effect:** there is no send to track.
+
 ## The contract is frozen (v1)
 
 The contract `delivery_module.cddl` and the configuration schema

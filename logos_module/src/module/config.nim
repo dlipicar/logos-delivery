@@ -141,6 +141,18 @@ proc resolveDeliveryConfig*(
       of DeliveryConfigurationEntryLayerChoiceKind.Messaging: EntryLayer.messaging
       of DeliveryConfigurationEntryLayerChoiceKind.Channels: EntryLayer.channels
 
+  # The kernel entry layer has no messaging layer to configure. logos-delivery refuses
+  # these itself (`resolveCliConf`), but only when they reach it, and the code below
+  # leaves them out for `kernel`: refused here by name, before anything is created.
+  if entryLayer == EntryLayer.kernel:
+    for (name, given) in [
+      ("mode", cfg.mode.isSome()),
+      ("reliability", cfg.reliability.isSome()),
+      ("rate_limit", cfg.rate_limit.isSome()),
+    ]:
+      if given:
+        return err(name & " requires the 'messaging' or 'channels' entry_layer")
+
   let modeOpt =
     if entryLayer == EntryLayer.kernel:
       Opt.none(LogosDeliveryMode)

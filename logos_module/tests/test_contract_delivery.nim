@@ -178,6 +178,36 @@ when defined(posix):
     )
     need(f.code == ecInvalidParams, describe(f))
 
+  # What configures the messaging layer, with the kernel entry layer, which has none
+  # (review 2026-12-02, G12): refused by name, as logos-delivery's own configuration
+  # does it (`resolveCliConf`), never dropped. "kernel_entry_layer" is the control.
+
+  proc kernelConfig(): DeliveryConfiguration =
+    loopbackConfig(entryLayer = DeliveryConfigurationEntryLayerChoiceKind.Kernel)
+
+  childCase "refuse_kernel_mode":
+    var c = kernelConfig()
+    c.mode = Opt.some(
+      DeliveryConfigurationModeChoice(kind: DeliveryConfigurationModeChoiceKind.Edge)
+    )
+    let f = refusedAt(stateDirFor("kernel-mode"), configuration(c))
+    need(f.code == ecInvalidParams, f.describe())
+    need("mode requires" in f.message.get(""), f.describe())
+
+  childCase "refuse_kernel_reliability":
+    var c = kernelConfig()
+    c.reliability = Opt.some(true)
+    let f = refusedAt(stateDirFor("kernel-reliability"), configuration(c))
+    need(f.code == ecInvalidParams, f.describe())
+    need("reliability requires" in f.message.get(""), f.describe())
+
+  childCase "refuse_kernel_rate_limit":
+    var c = kernelConfig()
+    c.rate_limit = Opt.some(DeliveryConfigRateLimit(enabled: true))
+    let f = refusedAt(stateDirFor("kernel-rate-limit"), configuration(c))
+    need(f.code == ecInvalidParams, f.describe())
+    need("rate_limit requires" in f.message.get(""), f.describe())
+
   childCase "refuse_env_rln_disable_validation":
     # Addendum §10.3 / L1: setting `<EXE>_RLN_DISABLE_VALIDATION=true` must fail `_init`.
     let exeName = extractFilename(getAppFilename()).toUpperAscii().replace('-', '_')
@@ -382,6 +412,11 @@ when defined(posix):
         discard run("refuse_empty_dns")
         discard run("refuse_onchain_rln_preset_twn")
         discard run("refuse_onchain_rln_cluster1")
+
+      test "refuses mode, reliability and rate_limit with the kernel entry layer":
+        discard run("refuse_kernel_mode")
+        discard run("refuse_kernel_reliability")
+        discard run("refuse_kernel_rate_limit")
 
       test "refuses env rlnDisableValidation and ignores hostile env vars":
         discard run("refuse_env_rln_disable_validation")
