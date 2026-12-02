@@ -59,6 +59,22 @@ Logos Delivery (`Waku` + `Messaging` layers) packaged as a confined Logos Core m
   build runs `tools/constscan.nim` (with positive control) and Q2 (c)'s symbol, source,
   and count checks.
 
+## The contract is frozen (v1)
+
+The contract `delivery_module.cddl` and the configuration schema
+`delivery_module_configuration.cddl` are v1, frozen at `c8184bf65` (the owner, 2026-12-02). Every
+declaration of both is frozen, and so are the defaults `src/module/config.nim` applies. A change to
+one is a new version, with its own record, never an edit in place. A v2 that only adds declarations can
+extend v1 (COMMITMENT l.966-980), and v1's consumers keep working. Comments stay free: they are no part of
+a root (COMMITMENT l.196). The kit embeds the contract's text, though, so after a change to a comment
+`generated/` is written again.
+
+`contracts/v1.cddl` and `contracts/v1_configuration.cddl` are the frozen texts, and `contracts/v1.freeze`
+has a line for each, in that order: `<commit> <path> <schema root>`. `tests/test_contract_freeze`
+recomputes the roots from the records, and fails when a declaration of the live documents is not the
+frozen one. The other two files there, `rln_module.cddl` and `libp2p_module.cddl`, are the contracts
+delivery_module calls, not its own.
+
 ## Building & testing (Nix)
 
 From `logos-delivery/logos_module/`:

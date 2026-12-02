@@ -200,6 +200,7 @@ let
   # Test suites (plan §8):
   # - `test_contract_*`: drives the built library by path (`DELIVERY_LIBRARY`), host side
   #   built under orc, refc, orc-release (condition 2).
+  #   `test_contract_freeze` reads only the documents (contracts/v1.cddl, v1.freeze).
   # - `test_impl_*`: links module internals (refc, as logos-delivery uses refc), including
   #   a `-d:useGcAssert` pass (I160).
   testFiles = lib.filter (f: lib.hasPrefix "test_" f && lib.hasSuffix ".nim" f) (

@@ -1,0 +1,115 @@
+; delivery_module's configuration schema (CONFIG §2; plan §3.6; DECISIONS G536).
+; Supporting schema resolved against itself and the common schema only; root is
+; `delivery.configuration`.
+;
+; No paths appear in configuration: the node key is always `<state_dir>/node.key`
+; (mode 0600, F19) and local storage is always `<state_dir>/data`. Archive, peer
+; persistence, REST, and the metrics HTTP server are always off.
+;
+; On-chain RLN (`rlnEvmConf`, including presets such as `twn` that enable an on-chain
+; contract) is refused at `_init` (F2, Q2 (c)). `rlnDisableValidation` is never exposed
+; and any resolved configuration that turns it on (e.g. via an environment variable) is
+; refused at `_init` (addendum §10.3).
+;
+; `dns_name_servers` MUST hold at least one IP address (S1b / L13 / upstream draft 226:
+; empty list reaches Nim 2.2.14 refc's const-seq closure bug, and aims the online probe
+; at 1.1.1.1; offline nodes pass `["127.0.0.1"]`).
+
+delivery.configuration = {
+  ; Network preset ("logos.dev", "logos.test", "status.prod", "status.staging").
+  ; Presets enabling on-chain RLN (e.g. "twn") are refused at `_init` (F2).
+  ? preset: tstr .size (1..64),
+  ; Cluster id (used when `preset` is absent; default 3). Note: cluster_id 1 selects
+  ; `twn` inside logos-delivery and is refused as on-chain RLN.
+  ? cluster_id: uint16,
+  ; Number of auto-sharding shards (default 1 when no preset is set).
+  ? num_shards: uint16,
+  ; Node mode: "core" (relay/filter/lightpush service node) or "edge" (client-only).
+  ; Default "core".
+  ? mode: "core" / "edge",
+  ; API stack entry layer: "kernel" (relay/kernel-only, no messaging client),
+  ; "messaging", or "channels". Default "messaging".
+  ? entry_layer: "kernel" / "messaging" / "channels",
+  ; IPv4 or IPv6 listen address. Default "127.0.0.1".
+  ? listen_ip: tstr .size (1..64),
+  ; TCP listen port (0 = ephemeral). QUIC binds the same port when `quic` is true.
+  ; Default 0.
+  ? tcp_port: uint16,
+  ; Enable QUIC transport on `tcp_port`. Default true.
+  ? quic: bool,
+  ; UDP port for discv5 (0 = ephemeral). Default 0.
+  ? discv5_udp_port: uint16,
+  ; Public address strategy: "none" (default) or `{ extip: "<ip>" }`.
+  ; Port-mapping strategies (UPnP/PCP/NAT-PMP) are never enabled (G536).
+  ? nat: "none" / delivery.config_extip,
+  ; Static peer multiaddrs to dial on start.
+  ? static_nodes: [* tstr .size (1..512)],
+  ; Bootstrap ENR URIs for discv5.
+  ? bootstrap_enrs: [* tstr .size (1..2048)],
+  ; Enable Node Discovery v5. Default false when no preset is set.
+  ? discv5: bool,
+  ; Kademlia service discovery mode:
+  ; - "none": no kademlia service discovery (default when no preset is set)
+  ; - "builtin-kad": logos-delivery's in-process Kademlia service discovery
+  ; - "libp2p-module": plugin mode bridged over a Runtime route to `libp2p_module` (Q4 (a))
+  ? discovery: "none" / "builtin-kad" / "libp2p-module",
+  ; Bootstrap multiaddrs for kademlia service discovery.
+  ? kad_bootstrap_nodes: [* tstr .size (1..512)],
+  ; Kademlia service lookup interval in seconds (when discovery != "none").
+  ? kad_service_lookup_interval_sec: uint32,
+  ; Kademlia random lookup interval in seconds (when discovery != "none").
+  ? kad_random_lookup_interval_sec: uint32,
+  ; Protocol switches (override mode/preset defaults when specified).
+  ? relay: bool,
+  ? filter: bool,
+  ? lightpush: bool,
+  ; Store client switch (archive server is always off; L2).
+  ? store_client: bool,
+  ; Remote store node multiaddr (when `store_client` is true).
+  ? store_node: tstr .size (1..512),
+  ; Enable Mix protocol.
+  ? mix: bool,
+  ; External RLN backend over a Runtime route to `rln_module` (G533).
+  ? rln: delivery.config_rln,
+  ; Mix per-hop RLN spam protection over the same `rln_module` route (G532, S2m).
+  ? mix_rln: delivery.config_mix_rln,
+  ; Send-service rate limiting (enforces per-epoch quota via RLN or local tracker).
+  ? rate_limit: delivery.config_rate_limit,
+  ; Enable Store-based send reliability (default false when no preset is set).
+  ? reliability: bool,
+  ; Max concurrent tasks tracked by the send service (default 1000).
+  ? send_queue_capacity: uint32,
+  ; DNS name server IPs (REQUIRED, at least one entry; L5, L13).
+  ; Offline profiles pass `["127.0.0.1"]`. An empty list is refused at `_init`.
+  dns_name_servers: [* tstr .size (1..64)],
+  ; Log level written to stderr. Default "warn".
+  ? log_level: delivery.config_log_level,
+}
+
+delivery.config_extip = {
+  extip: tstr .size (1..64),
+}
+
+delivery.config_rln = {
+  registry_id: tstr .size (1..256),
+  rln_identifier: tstr .size (1..130),
+  ? epoch_size_sec: uint64,
+  ? max_epoch_gap: uint64,
+  ; Optional instance name to bind the `rln_module` route to (addendum §10.3, §3.11).
+  ? provider_instance: tstr .size (1..128),
+}
+
+delivery.config_mix_rln = {
+  registry_id: tstr .size (1..256),
+  metadata_topic: tstr .size (1..512),
+  ? rln_identifier: tstr .size (1..130),
+}
+
+delivery.config_rate_limit = {
+  enabled: bool,
+  ? epoch_period_sec: uint64,
+  ? messages_per_epoch: uint64,
+}
+
+delivery.config_log_level =
+  "trace" / "debug" / "info" / "notice" / "warn" / "error" / "fatal"
