@@ -89,17 +89,71 @@ The metrics HTTP server stays off.
 
 The contract `delivery_module.cddl` and the configuration schema
 `delivery_module_configuration.cddl` are v1, frozen at `c8184bf65` (the owner, 2026-12-02). Every
-declaration of both is frozen, and so are the defaults `src/module/config.nim` applies. A change to
-one is a new version, with its own record, never an edit in place. A v2 that only adds declarations can
-extend v1 (COMMITMENT l.966-980), and v1's consumers keep working. Comments stay free: they are no part of
-a root (COMMITMENT l.196). The kit embeds the contract's text, though, so after a change to a comment
-`generated/` is written again.
+declaration of both is frozen. So are the defaults `src/module/config.nim` sets itself and what `_init`
+refuses among the values the schema accepts, both as at `0c6d39012` (below). A change to one is a new
+version, with its own record, never an edit in place. A v2 that only adds declarations can extend v1
+(COMMITMENT l.966-980), and v1's consumers keep working.
 
 `contracts/v1.cddl` and `contracts/v1_configuration.cddl` are the frozen texts, and `contracts/v1.freeze`
 has a line for each, in that order: `<commit> <path> <schema root>`. `tests/test_contract_freeze`
 recomputes the roots from the records, and fails when a declaration of the live documents is not the
 frozen one. The other two files there, `rln_module.cddl` and `libp2p_module.cddl`, are the contracts
 delivery_module calls, not its own.
+
+**Comments.**
+- **The contract's are free:** they are no part of a root (COMMITMENT l.196). The kit embeds the contract's
+  text, though, so after a change to one `generated/` is written again.
+- **The configuration schema's are not.** The freeze compares declarations only, but core identifies an
+  instance's configuration binding by `bindingDigest` (logos-core-nim, `src/logos_core/runtime/config.nim`),
+  a hash over the document's whole text. A changed comment is a changed binding, so every existing
+  instance must be replaced by a new one (CONFIGURATION l.255): its state transferred, its configuration
+  supplied again. Do not edit a comment there without a reason that is worth that.
+
+### The defaults
+
+**`src/module/config.nim` sets these itself, and they are frozen:**
+- `entry_layer` messaging; `mode` Core when the entry layer is messaging or channels (kernel takes none);
+- `listen_ip` 127.0.0.1, `nat` none, `tcp_port` 0, `quic` true, `discv5_udp_port` 0;
+- `static_nodes`, `bootstrap_enrs` and `kad_bootstrap_nodes` empty;
+- `store_client` false, `log_level` warn, `send_queue_capacity` 1000;
+- `rln.epoch_size_sec` 0, `rln.max_epoch_gap` 0, `rln.provider_instance` empty;
+- `mix` true when `mix_rln` is given;
+- `discovery` none without a preset, the built-in Kademlia discovery with one;
+- without a preset only: `cluster_id` 3, `num_shards` 1, and `discv5`, `mix` and `reliability` false.
+
+The store server, peer persistence, the REST and metrics servers, websocket and on-chain RLN are always
+off. `send_queue_capacity: 0` is read as 1000, the default, not as no queue or an unbounded one.
+
+**The rest is logos-delivery's own, at the pin, and is not frozen:** `defaultKernelConf` and the contents of
+the preset. That covers `relay`, `filter`, `lightpush`, the two `kad_` lookup intervals,
+`mix_rln.rln_identifier`, the details of `rate_limit`, and, with a preset, its cluster, shards, discv5, mix
+and reliability. They are read again at each bump. A preset that upstream renames, removes or moves to
+on-chain RLN makes a retained value that names it fail at `_init`.
+
+### Values the schema accepts and `_init` refuses
+
+- an empty `dns_name_servers`, an IP address that does not parse, `num_shards` 0,
+  `kad_service_lookup_interval_sec` 0;
+- a preset logos-delivery does not know, or one that brings on-chain RLN; `cluster_id` 1 always does,
+  whatever the preset;
+- `mix_rln` with an empty `registry_id` or `metadata_topic`, or with `mix` false;
+- `rln` with an empty `registry_id` or `rln_identifier`;
+- `mode`, `reliability` or `rate_limit` with the kernel entry layer;
+- and whatever logos-delivery's own resolution of the configuration refuses.
+
+A refusal added to config.nim later is a new version, or the owner's call. Dropping one is free. The
+kernel one came after `c8184bf65`, and is inside v1 only because nothing was released or pinned between
+that commit and `0c6d39012`.
+
+**A retained configuration that `_init` refuses stays current, and each start fails** (CONFIGURATION l.241,
+l.246). Nothing falls back to another value. The operator stages a complete replacement under the same
+schema (l.183-186), and the next start takes it.
+
+### At each bump of logos-delivery
+
+Diff its configuration: removed settings, defaults, descriptions, validation. Record here each change of
+effect under the frozen schema. One that makes a frozen-valid value fail `_init`, or changes what an absent
+member does, is decided before the bump merges.
 
 ## Building & testing (Nix)
 
