@@ -75,6 +75,16 @@ with no messaging client, for a dedicated relay node. `entry_layer` is `"messagi
   `lightpush` where they matter.
 - **`send_queue_capacity` has no effect:** there is no send to track.
 
+## Metrics: `lcn.metrics_source`
+
+The module implements the shared interface `lcn.metrics_source` (logos-sdk-common,
+`contracts/lcn_metrics_source.cddl`), which `openmetrics_module` collects from over a route:
+- **`collect_open_metrics_text`** answers the process's metrics registry as text, in every entry layer, and
+  `too-large` when it is over 1 MiB.
+- **`collect_metrics`** always answers `unavailable`, "use collect_open_metrics_text".
+
+The metrics HTTP server stays off.
+
 ## The contract is frozen (v1)
 
 The contract `delivery_module.cddl` and the configuration schema
