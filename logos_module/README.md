@@ -142,8 +142,9 @@ on-chain RLN makes a retained value that names it fail at `_init`.
 - and whatever logos-delivery's own resolution of the configuration refuses.
 
 A refusal added to config.nim later is a new version, or the owner's call. Dropping one is free. The
-kernel one came after `c8184bf65`, and is inside v1 only because nothing was released or pinned between
-that commit and `0c6d39012`.
+kernel one came with `0c6d39012`, after `c8184bf65`, which lcn-node v0.4.1 pins. There, a kernel
+configuration with `mode`, `reliability` or `rate_limit` starts and the field has no effect; since
+`0c6d39012` it fails at `_init`.
 
 **A retained configuration that `_init` refuses stays current, and each start fails** (CONFIGURATION l.241,
 l.246). Nothing falls back to another value. The operator stages a complete replacement under the same
