@@ -142,9 +142,9 @@ on-chain RLN makes a retained value that names it fail at `_init`.
 - and whatever logos-delivery's own resolution of the configuration refuses.
 
 A refusal added to config.nim later is a new version, or the owner's call. Dropping one is free. The
-kernel one came with `0c6d39012`, after `c8184bf65`, which lcn-node v0.4.1 pins. There, a kernel
-configuration with `mode`, `reliability` or `rate_limit` starts and the field has no effect; since
-`0c6d39012` it fails at `_init`.
+kernel one, which came with `0c6d39012`, is part of v1 by the owner's decision of 2026-12-02. lcn-node
+v0.4.1 locks `c8184bf65`, which accepted the three fields there and ignored them, and nobody was running
+it. This is no precedent for a later refusal.
 
 **A retained configuration that `_init` refuses stays current, and each start fails** (CONFIGURATION l.241,
 l.246). Nothing falls back to another value. The operator stages a complete replacement under the same
@@ -153,8 +153,9 @@ schema (l.183-186), and the next start takes it.
 ### At each bump of logos-delivery
 
 Diff its configuration: removed settings, defaults, descriptions, validation. Record here each change of
-effect under the frozen schema. One that makes a frozen-valid value fail `_init`, or changes what an absent
-member does, is decided before the bump merges.
+effect under the frozen schema. The baseline is every value that a released version accepted under the same
+schema commitment: a change that makes one fail `_init`, or changes what an absent member does, is decided
+before the bump merges.
 
 ## Building & testing (Nix)
 
