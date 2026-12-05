@@ -1,6 +1,6 @@
 # delivery_module's flake: the Logos Delivery module library and its configuration
 # declaration as a Nix package (nix/delivery-module.nix), built against the lifted split
-# `logos-sdk-nim` (v0.2.0) and `logos-sdk-common` (v0.1.0), with build checks and test
+# `logos-sdk-nim` (v0.2.12) and `logos-sdk-common` (v0.1.11), with build checks and test
 # suites as checks.
 #
 # Lives in `logos_module/` so upstream `logos-delivery` files (including root `flake.nix`
@@ -10,10 +10,10 @@
 
   inputs = {
     logos-sdk-common = {
-      url = "github:logos-co/logos-sdk-common/1da5c8cf87a5e8f35c05389511dbaa4234d1f1bd";
+      url = "github:logos-co/logos-sdk-common/e701e580de3b497ed4d1d22a11bc7292c000124c";
     };
     logos-sdk-nim = {
-      url = "github:logos-co/logos-sdk-nim/bd6c67f7a2ca3abf1c07b9e3be0fbad65a466ed7";
+      url = "github:logos-co/logos-sdk-nim/ca32af69b9e5ca02d594635117820c82f8b9da66";
       inputs.nixpkgs.follows = "logos-sdk-common/nixpkgs";
     };
     nixpkgs.follows = "logos-sdk-common/nixpkgs";
