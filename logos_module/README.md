@@ -10,6 +10,22 @@ Logos Delivery (`Waku` + `Messaging` layers) packaged as a confined Logos Core m
   registry, broker timeouts) and threads that can outlive `_destroy` (the discovery
   worker after its grace, `getaddrinfo` reapers). Each instance runs in its own host
   process.
+- **One instance per process lifetime (G940):** the first `_init` claims the process for
+  good. A second `_init` in the same process fails cleanly with `MODULE_ERROR` ("one
+  instance per process lifetime"), while the first runs and after it is destroyed, and
+  leaves the first untouched. Only an `_init` refused before it touches process-wide state
+  (invalid parameters or configuration) leaves the process free for a later one.
+- **Process-wide effects when the library loads (G923):** loading the library reseeds
+  libc's `rand()` for the whole process. lsquic's `lsquic_global_init`, run by libp2p's
+  QUIC transport through the library's `NimMainInit`, calls `srand` with a seed from
+  BoringSSL, so a host's `rand()` sequence does not survive the load.
+- **Its own BoringSSL (G923, G939):** the library carries a BoringSSL of its own (through
+  lsquic), on the desktop and on phones. On ELF (Linux, Android) BoringSSL's three
+  allocator hooks (`OPENSSL_memory_alloc`, `_free`, `_get_size`) are weak undefined
+  symbols another library could define. `link/hidden.c`, linked beside the version script,
+  makes them hidden, so they resolve to 0 at link. The build refuses a library with any
+  `OPENSSL_memory_*` in its dynamic table, and shows that check failing on the same link
+  without `hidden.c`. Mach-O has no such hooks.
 - **Lifecycle (G537; owner Q5 (a)):** `_init` resolves and validates typed configuration
   (`delivery_module_configuration.cddl`), installs the RLN bridge (when `rln` or
   `mix_rln` is configured), builds `LogosDelivery`, checks that the external RLN backend
@@ -165,3 +181,34 @@ From `logos-delivery/logos_module/`:
 nix build .#delivery-module
 nix flake check
 ```
+
+### Phones (G941-G943)
+
+Built as upstream's Makefile targets `liblogosdelivery-android-*` and `liblogosdelivery-ios-*`
+build delivery (their Nim and Leopard-RS flags), as a shared library with the module's own
+exports list and checks:
+
+```bash
+# x86_64 Linux (the NDK of logos-sdk-common, API 33):
+nix build .#delivery-module-android-x86_64 .#delivery-module-android-arm64
+nix run .#test-android-delivery-module -- build/test-android   # needs /dev/kvm
+# aarch64-darwin (Xcode with an iOS simulator runtime; iOS 15.0, arm64 only):
+nix run .#ios-delivery-module -- build/ios
+```
+
+- Android: `liblogos_delivery_module.so` per ABI, linked with `-z defs`, 16 KiB pages,
+  libc++ static, `hidden.c`, and checked by logos-sdk-common's `mobile-audit` (G910): it
+  needs only libc, libm, libdl and liblog, exports its list alone, and calls nothing on
+  G900's list. iOS: `LogosDeliveryModule.framework` for arm64 devices and the arm64
+  simulator, the same audit.
+- The contract suites run on an API 35 x86_64 emulator and in an iOS simulator, against
+  the phone library. arm64 Android suites are built and checked, not run.
+- NAT: as on the desktop, `nat` is `none` or `extip:` only. Upstream's phone builds
+  compile no miniupnpc or libnatpmp, and nothing here links them.
+- RLN: the stubs, as on the desktop (G532).
+- SQLite is built without loadable extensions (`SQLITE_OMIT_LOAD_EXTENSION`): they need
+  `dlopen` and `dlsym`, which a phone library must not call (G900), and nothing in
+  delivery loads one.
+- Leopard-RS gets upstream's phone flags (no OpenMP, no `-march=native`), with one
+  difference on Android x86_64: `-mssse3` in place of `-DANDROID`, since Leopard-RS's
+  mobile path does not build for x86 (G941).
