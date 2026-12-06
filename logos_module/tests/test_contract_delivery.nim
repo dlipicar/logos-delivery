@@ -15,6 +15,7 @@ when defined(posix):
     DirVar = "DELIVERY_TEST_DIR"
     PeerAddrFileVar = "DELIVERY_PEER_ADDR_FILE"
     DoneFileVar = "DELIVERY_DONE_FILE"
+    QuicVar = "DELIVERY_TEST_QUIC"
     TestTopic = "/delivery-module-test/1/chat/proto"
 
   # --- Child cases ------------------------------------------------------------
@@ -228,23 +229,67 @@ when defined(posix):
     need(m.nodeInfo(DeliveryNodeInfoIdKind.Is_running) == "true")
     m.stop()
 
+  # G940: one instance per process lifetime. A second `_init` in the same process is
+  # refused cleanly: a stated failure, and the first instance keeps working. The claim
+  # outlives the first instance's `_destroy`.
+  childCase "second_instance_refused":
+    var m = started(lib(), stateDirFor("first"), configuration(loopbackConfig()))
+    need(m.waitRunning(), "the first instance did not reach running state")
+    let f = refusedAt(stateDirFor("second"), configuration(loopbackConfig()))
+    need(f.code == ecModule, describe(f))
+    need("one instance per process lifetime" in f.message.get(""), describe(f))
+    need(m.nodeInfo(DeliveryNodeInfoIdKind.Is_running) == "true")
+    need(m.nodeState().state.kind == DeliveryNodeStatusKind.Running)
+    let om = m.collectOpenMetricsText()
+    need(om.kind == LcnNSMetricsSourceCollectOpenMetricsTextResponseKind.Map_text)
+    m.stop()
+    let g = refusedAt(stateDirFor("third"), configuration(loopbackConfig()))
+    need(g.code == ecModule, describe(g))
+    need("one instance per process lifetime" in g.message.get(""), describe(g))
+
+  # The control: a refusal of the configuration comes before the claim is kept, so the
+  # same process can still start its one instance after it.
+  childCase "refusal_keeps_process_free":
+    let f = refusedAt(
+      stateDirFor("refused-first"), configuration(loopbackConfig(dnsServers = @[]))
+    )
+    need(f.code == ecInvalidParams, describe(f))
+    var m = started(lib(), stateDirFor("after-refusal"), configuration(loopbackConfig()))
+    need(m.waitRunning(), "the instance after a refusal did not reach running state")
+    m.stop()
+
   childCase "two_node_receiver":
     ## Node B: starts, subscribes, publishes its multiaddr to `DELIVERY_PEER_ADDR_FILE`,
     ## then waits until it receives both payloads (correlated + empty-correlation) from Node A.
     let addrFile = getEnv(PeerAddrFileVar)
     let doneFile = getEnv(DoneFileVar)
-    var m = started(lib(), stateDirFor("node-b"), configuration(loopbackConfig()))
+    ## With `DELIVERY_TEST_QUIC=1` both nodes run QUIC and B publishes its QUIC address
+    ## alone, so the exchange goes through delivery's own BoringSSL (G941).
+    let quic = getEnv(QuicVar) == "1"
+    var m = started(
+      lib(),
+      stateDirFor(if quic: "node-b-quic" else: "node-b"),
+      configuration(loopbackConfig(quic = quic)),
+    )
     need(m.waitRunning())
     let sub = m.subscribeTopic(TestTopic)
     need(sub.kind == DeliverySubscribeResponseKind.Map)
     let addrs = m.nodeInfo(DeliveryNodeInfoIdKind.Multiaddrs).split(",")
-    var tcpAddr = ""
+    var peerAddr = ""
     for a in addrs:
-      if "/ip4/127.0.0.1/tcp/" in a and "/quic" notin a:
-        tcpAddr = a
+      let wanted =
+        if quic:
+          "/ip4/127.0.0.1/udp/" in a and "/quic-v1" in a
+        else:
+          "/ip4/127.0.0.1/tcp/" in a and "/quic" notin a
+      if wanted:
+        peerAddr = a
         break
-    need(tcpAddr.len > 0, "no loopback tcp multiaddr: " & addrs.join(","))
-    writeFile(addrFile, tcpAddr)
+    need(
+      peerAddr.len > 0,
+      "no loopback " & (if quic: "quic" else: "tcp") & " multiaddr: " & addrs.join(","),
+    )
+    writeFile(addrFile, peerAddr)
 
     let deadline = getMonoTime() + initDuration(seconds = 25)
     var got1 = false
@@ -276,8 +321,12 @@ when defined(posix):
     let addrFile = getEnv(PeerAddrFileVar)
     let doneFile = getEnv(DoneFileVar)
     let peerAddr = readFile(addrFile).strip()
+    let quic = getEnv(QuicVar) == "1"
+    need(not quic or "/quic-v1" in peerAddr, "not a QUIC address: " & peerAddr)
     var m = started(
-      lib(), stateDirFor("node-a"), configuration(loopbackConfig(staticNodes = @[peerAddr]))
+      lib(),
+      stateDirFor(if quic: "node-a-quic" else: "node-a"),
+      configuration(loopbackConfig(staticNodes = @[peerAddr], quic = quic)),
     )
     need(m.waitRunning())
     let sub = m.subscribeTopic(TestTopic)
@@ -382,6 +431,38 @@ when defined(posix):
       echo "child ", name, " failed: ", r.describe()
     r
 
+  proc twoNode(work: string, quic: bool) =
+    let tag = if quic: "-quic" else: ""
+    let addrFile = work / ("peer_addr" & tag & ".txt")
+    let doneFile = work / ("rx_done" & tag & ".txt")
+    let exe = getAppFilename()
+    var rxEnv = newStringTable(modeCaseSensitive)
+    for k, v in envPairs():
+      rxEnv[k] = v
+    rxEnv[CaseVar] = "two_node_receiver"
+    rxEnv[PeerAddrFileVar] = addrFile
+    rxEnv[DoneFileVar] = doneFile
+    rxEnv[QuicVar] = if quic: "1" else: "0"
+    let p = startProcess(exe, args = @[], env = rxEnv, options = {poStdErrToStdOut})
+    let addrDeadline = getMonoTime() + initDuration(seconds = 15)
+    while getMonoTime() < addrDeadline and not fileExists(addrFile):
+      sleep(50)
+    check fileExists(addrFile)
+    if fileExists(addrFile):
+      discard run(
+        "two_node_sender",
+        [
+          (PeerAddrFileVar, addrFile),
+          (DoneFileVar, doneFile),
+          (QuicVar, if quic: "1" else: "0"),
+        ],
+      )
+    let rxCode = p.waitForExit(15_000)
+    if rxCode != 0:
+      echo "receiver output:\n", p.outputStream.readAll()
+    p.close()
+    check rxCode == 0
+
   proc main() =
     if caseName().len > 0:
       failCase("unknown case: " & caseName())
@@ -422,31 +503,15 @@ when defined(posix):
         discard run("refuse_env_rln_disable_validation")
         discard run("hostile_env_ignored")
 
+      test "a second instance in one process is refused cleanly (G940)":
+        discard run("second_instance_refused")
+        discard run("refusal_keeps_process_free")
+
       test "two-node loopback send/receive with correlation":
-        let addrFile = work / "peer_addr.txt"
-        let doneFile = work / "rx_done.txt"
-        let exe = getAppFilename()
-        var rxEnv = newStringTable(modeCaseSensitive)
-        for k, v in envPairs():
-          rxEnv[k] = v
-        rxEnv[CaseVar] = "two_node_receiver"
-        rxEnv[PeerAddrFileVar] = addrFile
-        rxEnv[DoneFileVar] = doneFile
-        let p = startProcess(exe, args = @[], env = rxEnv, options = {poStdErrToStdOut})
-        let addrDeadline = getMonoTime() + initDuration(seconds = 15)
-        while getMonoTime() < addrDeadline and not fileExists(addrFile):
-          sleep(50)
-        check fileExists(addrFile)
-        if fileExists(addrFile):
-          discard run(
-            "two_node_sender",
-            [(PeerAddrFileVar, addrFile), (DoneFileVar, doneFile)],
-          )
-        let rxCode = p.waitForExit(15_000)
-        if rxCode != 0:
-          echo "receiver output:\n", p.outputStream.readAll()
-        p.close()
-        check rxCode == 0
+        twoNode(work, quic = false)
+
+      test "two-node loopback over QUIC, through delivery's BoringSSL (G941)":
+        twoNode(work, quic = true)
 
   when isMainModule:
     main()

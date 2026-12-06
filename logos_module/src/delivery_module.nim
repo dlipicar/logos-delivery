@@ -1,7 +1,8 @@
 ## delivery_module v1: logos-delivery (Waku + Messaging layers) as a confined Logos Core
 ## module (plan §3.2, §3.3, §3.6, §3.7; DECISIONS G531-G537; owner Q4 (a), Q5 (a)).
 ##
-## - One instance per process (`hosted_dynamic`, G111, G531).
+## - One instance per process (`hosted_dynamic`, G111, G531), for the process's whole life:
+##   `_init` claims the process and refuses a second instance cleanly (G940).
 ## - `_init` validates configuration (refusing on-chain RLN including presets and
 ##   `rlnDisableValidation`), installs the RLN bridge when `rln`/`mix_rln` is configured,
 ##   builds `LogosDelivery`, verifies that the external RLN backend mounted (addendum §10.3),
@@ -15,7 +16,7 @@
 
 {.push raises: [], gcsafe.}
 
-import std/strutils
+import std/[atomics, strutils]
 import pkg/chronos
 import pkg/metrics
 import pkg/results
@@ -135,24 +136,54 @@ proc stopNodeInner(m: DeliveryModule): Future[Result[bool, string]] {.async: (ra
   m.emitState(DeliveryNodeStatusKind.Stopped)
   ok(wasRunning)
 
+# --- One instance per process lifetime (G531, G940) ------------------------------
+#
+# Delivery keeps process-wide state (the RLN plugin's callback table, the logging settings,
+# the metrics registry, the broker timeouts), and threads that can outlive `_destroy` (G531).
+# On a desktop the placement gives one instance per process (`hosted_dynamic`). In a phone's
+# one process (`direct_static`, mobile plan §6) nothing else does, so `_init` claims the
+# process. A refusal before anything process-wide is touched gives the claim back; from the
+# RLN bridge on it is kept, after `_destroy` too.
+
+var processClaimed: Atomic[bool]
+
+proc claimProcess(): bool =
+  var expected = false
+  processClaimed.compareExchange(expected, true)
+
+proc releaseProcess() =
+  processClaimed.store(false)
+
+const SecondInstance* =
+  "delivery_module runs one instance per process lifetime (G531): this process has one already"
+
 # --- Kit lifecycle: initModule / destroyModule --------------------------------
 
 proc initModule*(
     _: type DeliveryModule, init: ModuleInit, cfg: DeliveryConfiguration
 ): Future[Result[DeliveryModule, InvocationFailure]] {.async: (raises: []).} =
+  if not claimProcess():
+    return err(failure(ecModule, SecondInstance))
+
   let rng = crypto.newRng()
   if rng.isNil:
+    releaseProcess()
     return err(failure(ecModule, "failed to initialize cryptographic RNG"))
 
   let stateDir = init.stateDir.get("")
   if stateDir.len == 0:
+    releaseProcess()
     return err(failure(ecInvalidParams, "state directory is required"))
 
   let resolved = resolveDeliveryConfig(cfg, stateDir, rng).valueOr:
+    releaseProcess()
     return err(failure(ecInvalidParams, error))
 
   let rs = newRouteSet(init.services).valueOr:
+    releaseProcess()
     return err(error)
+
+  # From here on the process is delivery's for good: the RLN bridge's table is process-wide.
 
   # Install RLN bridge BEFORE `LogosDelivery.new` so `node_factory` selects `rln_lez`.
   var rlnInstalled = false
