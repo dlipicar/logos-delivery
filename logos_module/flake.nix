@@ -51,6 +51,7 @@
         ./generated
         ./src
         ./tools
+        ./link
       ];
       libSrc = lib.fileset.toSource {
         root = ../.;
@@ -79,7 +80,10 @@
           default = o.package;
           dev-paths = o.devPaths;
         }
+        // o.phonePackages
       );
       checks = lib.genAttrs systems (system: (outputsFor system).checks);
+      # The phone apps (G939-G943): the Android emulator run, and the iOS build and run.
+      apps = lib.genAttrs systems (system: (outputsFor system).phoneApps);
     };
 }
